@@ -108,6 +108,12 @@ select option{background:var(--bg3);}textarea{resize:none;min-height:70px;}
 .tight-meta{font-size:11px;color:var(--text3);margin-top:1px;}
 .tight-badge{font-size:9px;font-weight:700;letter-spacing:0.5px;text-transform:uppercase;background:var(--accent);color:#0F1117;padding:2px 7px;border-radius:6px;margin-left:6px;}
 .lp-dragging{opacity:0.55;box-shadow:0 6px 18px rgba(0,0,0,0.35);transform:scale(0.99);}
+/* 2026-12-02: a long-press on Home widgets / exercise headers must start a DRAG, not Android's text-selection menu (which cancels the touch) */
+.home-sec,.exercise-header{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;}
+.home-sec input,.home-sec textarea,.home-sec select{-webkit-user-select:text;user-select:text;}
+/* 2026-12-02: finished-exercise tick */
+.exercise-card.ex-finished{border-color:rgba(34,197,94,0.45);}
+.ex-fin-tick{width:26px;height:26px;border-radius:50%;background:var(--green);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex-shrink:0;}
 .tight-dots{width:30px;height:30px;border-radius:8px;border:none;background:transparent;color:var(--text2);cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-right:4px;}
 /* MESOCYCLE CARDS */
 .meso-card{background:var(--bg2);border-radius:var(--radius);margin:0 16px 12px;padding:16px;border:1px solid var(--border);box-shadow:var(--shadow);cursor:pointer;}
@@ -467,25 +473,27 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
   </div>
-  <div class="scroll pb" id="home-scroll" style="display:flex;flex-direction:column;">
-    <div id="paused-workout-banner"></div>
-    <div id="google-sync-banner"></div>
-    <div id="mev-alert-banner"></div>
+  <div class="scroll pb" id="home-scroll" style="display:flex;flex-direction:column;padding-top:6px;">
+    <div id="paused-workout-banner" style="order:-1"></div>
+    <div id="google-sync-banner" style="order:-1"></div>
+    <div class="home-sec" id="home-sec-mev" data-home-key="mev"><div id="mev-alert-banner"></div></div>
     <div class="home-sec" id="home-sec-meso" data-home-key="meso">
       <div id="active-meso-hero"></div>
     </div>
-    <div class="home-sec" id="home-sec-startEmpty" data-home-key="startEmpty" style="padding:12px 16px 8px;">
+    <div class="home-sec" id="home-sec-startEmpty" data-home-key="startEmpty" style="padding:6px 16px;">
       <button class="btn btn-ghost btn-full" onclick="startEmptyWorkout()" style="border-style:dashed;font-size:13px;border-radius:var(--radius);">⚡ Start Empty Workout</button>
     </div>
-    <div class="home-sec" id="home-sec-autoRoutine" style="padding:0 16px 12px;">
+    <div class="home-sec" id="home-sec-autoRoutine" data-home-key="autoRoutine" style="padding:6px 16px;">
       <button class="btn btn-primary btn-full" onclick="openAutoRoutineFromHome()" style="font-size:13px;border-radius:var(--radius);">🎯 Auto Routine</button>
     </div>
-    <div class="home-sec" id="home-sec-physio" style="padding:0 16px 12px;">
+    <div class="home-sec" id="home-sec-physio" data-home-key="physio" style="padding:6px 16px;">
       <button class="btn btn-ghost btn-full" onclick="openPhysioScreen()" style="font-size:13px;border-radius:var(--radius);">🧘 Physio &amp; Stretching</button>
     </div>
     <div class="home-sec" id="home-sec-chart" data-home-key="chart">
       <div class="sec-hdr"><span class="sec-hdr-title">Weekly Consistency</span></div>
       <div id="weekly-consistency-chart" style="margin:0 16px 16px;padding:14px;background:var(--bg2);border-radius:var(--radius);"></div>
+    </div>
+    <div class="home-sec" id="home-sec-muscles" data-home-key="muscles">
       <div id="muscle-consistency-chart" style="margin:0 16px 16px;padding:14px;background:var(--bg2);border-radius:var(--radius);"></div>
     </div>
   </div>
@@ -797,7 +805,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-11-27.1</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-02.1</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -1888,6 +1896,9 @@ const NTFY_MIN_LEAD_MS=2*6e4;          // never schedule a reminder less than 2 
 const NTFY_DEFAULT_TIME='18:00';
 const MEV_PAUSE_TEXT={holiday:'this week is marked as a holiday',ill:'this week is marked as ill','deload-week':'this week is marked as a deload','deload-cycle':'your active mesocycle is in its deload rotation'};
 let ntfySyncTimer=null,ntfyInSync=false,ntfyResync=false;
+// HOME WIDGET ORDER (2026-12-02) — every widget on Home is now its own draggable section. This is the default top-to-bottom order; a saved layout that
+// predates a widget is topped up by getHomeOrder() so nothing jumps. Declared this early for the same boot-chain reason as the consts above (load() reads it).
+const HOME_DEFAULT_ORDER=['mev','meso','autoRoutine','physio','startEmpty','chart','muscles'];
 // 2026-11-24: colour key + corner star + MEV streak on the card. The hues are the Review gauge's zone hues (LM_ZONE_COLORS), opaque.
 const MUSCLE_STREAK_LOOKBACK_WEEKS=104; // how far back the MEV streak is allowed to count (the grid itself shows 5 weeks)
 const MUSCLE_ZONE_COLORS={none:'var(--bg3)',under:'#ff8c00',mev:'#47c8ff',mav:'#2ed573',mrv:'#ff4757'};
@@ -2062,25 +2073,85 @@ const LEGACY_LEGS_TO_HAMSTRINGS=['Good Morning','Leg Curl','Nordic Curl','Romani
 // the standard "hold to reorder" pattern in most list-based mobile apps)
 // ============================================================
 const LP_PRESS_MS=420, LP_MOVE_CANCEL=10;
+// 2026-12-02 (Home widgets could not be carried past the edge of the screen — the touch is captured for the drag, so the list never scrolled):
+//  - holding the finger within AUTO_ZONE px of the scroller's top/bottom edge now scrolls it, faster the closer to the edge;
+//  - dropping in the small gap between two items lands on the nearest one instead of silently doing nothing, and letting go above/below the list drops at its top/bottom;
+//  - the browser's text selection is cleared when the drag starts. All three apply to every list that uses this.
+const LP_AUTO_ZONE=90, LP_AUTO_MAX=16, LP_GAP_TOLERANCE=24;
 function initLongPressDragSort(container,itemSelector,keyAttr,excludeSelector,onReorder,handleSelector){
   if(!container||container.dataset.lpDragInit==='1')return;
   container.dataset.lpDragInit='1';
   const startSelector=handleSelector||itemSelector;
-  let pressTimer=null,dragKey=null,dragEl=null,startX=0,startY=0,dragging=false;
+  let pressTimer=null,dragKey=null,dragEl=null,startX=0,startY=0,dragging=false,lastY=0,scroller=null,scrollSpeed=0,scrollRaf=null;
   const clearPress=()=>{clearTimeout(pressTimer);pressTimer=null;};
+  const stopAutoScroll=()=>{scrollSpeed=0;if(scrollRaf){cancelAnimationFrame(scrollRaf);scrollRaf=null;}};
   const endDrag=()=>{
+    stopAutoScroll();
     container.querySelectorAll(itemSelector).forEach(el=>{el.style.borderTop='';el.classList.remove('lp-dragging');});
-    dragKey=null;dragEl=null;dragging=false;
+    dragKey=null;dragEl=null;dragging=false;scroller=null;
+  };
+  // the nearest ancestor (or the container itself) that actually scrolls
+  const findScroller=()=>{
+    for(let el=container;el&&el!==document.body;el=el.parentElement){
+      const oy=getComputedStyle(el).overflowY;
+      if((oy==='auto'||oy==='scroll')&&el.scrollHeight>el.clientHeight+2)return el;
+    }
+    return null;
+  };
+  // the item under (or, within LP_GAP_TOLERANCE of) a vertical position. Letting go above the top visible item (e.g. in the header) or below the bottom
+  // one (e.g. over the nav bar) means "top of the list" / "bottom of the list" — only items actually on screen count, so it never jumps to one scrolled away.
+  const itemAt=y=>{
+    const sr=scroller?scroller.getBoundingClientRect():null;
+    let best=null,bestD=1e9,topVis=null,botVis=null;
+    container.querySelectorAll(itemSelector).forEach(el=>{
+      const r=el.getBoundingClientRect();
+      if(!r.height)return;
+      if(sr&&(r.bottom<sr.top||r.top>sr.bottom))return;
+      if(!topVis||r.top<topVis.r.top)topVis={el,r};
+      if(!botVis||r.bottom>botVis.r.bottom)botVis={el,r};
+      const d=y<r.top?r.top-y:(y>r.bottom?y-r.bottom:0);
+      if(d<bestD){bestD=d;best=el;}
+    });
+    if(bestD<=LP_GAP_TOLERANCE)return best;
+    if(topVis&&(y<topVis.r.top||(sr&&y<sr.top)))return topVis.el;
+    if(botVis&&(y>botVis.r.bottom||(sr&&y>sr.bottom)))return botVis.el;
+    return null;
+  };
+  const highlightAt=y=>{
+    container.querySelectorAll(itemSelector).forEach(el=>{el.style.borderTop='';});
+    const t=itemAt(y);
+    if(t&&t!==dragEl)t.style.borderTop='2px solid var(--accent)';
+  };
+  const tickScroll=()=>{
+    scrollRaf=null;
+    if(!dragging||!scroller||!scrollSpeed)return;
+    scroller.scrollTop+=scrollSpeed;
+    highlightAt(lastY); // items move under a stationary finger while it scrolls
+    const atTop=scroller.scrollTop<=0,atBottom=scroller.scrollTop+scroller.clientHeight>=scroller.scrollHeight-1;
+    if((scrollSpeed<0&&atTop)||(scrollSpeed>0&&atBottom)){scrollSpeed=0;return;} // reached the end: stop looping until the finger moves again
+    scrollRaf=requestAnimationFrame(tickScroll);
+  };
+  const updateAutoScroll=y=>{
+    if(!scroller){scrollSpeed=0;return;}
+    const r=scroller.getBoundingClientRect();
+    const dTop=y-Math.max(r.top,0),dBottom=Math.min(r.bottom,window.innerHeight)-y;
+    const atTop=scroller.scrollTop<=0,atBottom=scroller.scrollTop+scroller.clientHeight>=scroller.scrollHeight-1;
+    if(dTop<LP_AUTO_ZONE&&!atTop)scrollSpeed=-Math.max(1,Math.ceil((1-Math.max(dTop,0)/LP_AUTO_ZONE)*LP_AUTO_MAX));
+    else if(dBottom<LP_AUTO_ZONE&&!atBottom)scrollSpeed=Math.max(1,Math.ceil((1-Math.max(dBottom,0)/LP_AUTO_ZONE)*LP_AUTO_MAX));
+    else scrollSpeed=0;
+    if(scrollSpeed&&!scrollRaf)scrollRaf=requestAnimationFrame(tickScroll);
   };
   container.addEventListener('touchstart',e=>{
     if(excludeSelector&&e.target.closest(excludeSelector))return;
     if(!e.target.closest(startSelector))return;
     const item=e.target.closest(itemSelector);if(!item)return;
-    const touch=e.touches[0];startX=touch.clientX;startY=touch.clientY;
+    const touch=e.touches[0];startX=touch.clientX;startY=touch.clientY;lastY=startY;
     clearPress();
     pressTimer=setTimeout(()=>{
       dragging=true;dragEl=item;dragKey=item.getAttribute(keyAttr);
       dragEl.classList.add('lp-dragging');
+      scroller=findScroller();
+      try{if(window.getSelection)window.getSelection().removeAllRanges();}catch(_e){}
       if(navigator.vibrate)navigator.vibrate(10);
     },LP_PRESS_MS);
   },{passive:true});
@@ -2091,23 +2162,18 @@ function initLongPressDragSort(container,itemSelector,keyAttr,excludeSelector,on
       return;
     }
     e.preventDefault();
-    const touch=e.touches[0];
-    container.querySelectorAll(itemSelector).forEach(el=>{
-      el.style.borderTop='';
-      const r=el.getBoundingClientRect();
-      if(touch.clientY>=r.top&&touch.clientY<=r.bottom&&el!==dragEl)el.style.borderTop='2px solid var(--accent)';
-    });
+    lastY=e.touches[0].clientY;
+    highlightAt(lastY);
+    updateAutoScroll(lastY);
   },{passive:false});
   container.addEventListener('touchend',e=>{
     clearPress();
     if(!dragging){return;}
     e.preventDefault();
     const touch=e.changedTouches[0];
-    let targetKey=dragKey;
-    container.querySelectorAll(itemSelector).forEach(el=>{
-      const r=el.getBoundingClientRect();
-      if(touch.clientY>=r.top&&touch.clientY<=r.bottom)targetKey=el.getAttribute(keyAttr);
-    });
+    stopAutoScroll();
+    const t=itemAt(touch.clientY);
+    const targetKey=t?t.getAttribute(keyAttr):dragKey;
     const fromKey=dragKey;
     endDrag();
     if(targetKey!==fromKey)onReorder(fromKey,targetKey);
@@ -2581,7 +2647,7 @@ function load(){
   if(!state.autoRoutineFixedExIds)state.autoRoutineFixedExIds=[];
   if(!state.autoRoutineFreq)state.autoRoutineFreq={};
   Object.keys(state.volumeLandmarks).forEach(m=>{if(!state.musclePriority[m])state.musclePriority[m]='normal';});
-  if(!state.homeLayout)state.homeLayout=['meso','startEmpty','chart'];
+  if(!state.homeLayout)state.homeLayout=HOME_DEFAULT_ORDER.slice();
   if(state.activeMesoId===undefined)state.activeMesoId=null;
   if(state.lightMode)document.body.classList.add('light-mode');
   save();
@@ -2853,7 +2919,7 @@ function renderWorkoutVolumePanel(){
 function updateWorkoutEstimate(){
   const el=document.getElementById('workout-est-time');if(!el||!activeWorkout)return;
   if(!activeWorkout.exercises.length){el.textContent='';return;}
-  const totalSets=activeWorkout.exercises.reduce((a,ex)=>a+ex.sets.length,0);
+  const totalSets=activeWorkout.exercises.reduce((a,ex)=>a+(ex.finished?ex.sets.filter(x=>x&&x.done).length:ex.sets.length),0); // a finished exercise only counts what was actually done
   const exIds=activeWorkout.exercises.map(e=>e.exId);
   const t=estimateSecondsForSets(totalSets,exIds,activeWorkout.sourceRoutineId);
   el.textContent='Estimated: '+formatMinutes(t.sec,t.isFloor);
@@ -5428,19 +5494,35 @@ function toggleMesoExList(id){
 }
 
 
-const HOME_SECTION_LABELS={meso:'Active Cycle',startEmpty:'Start Empty Workout',chart:'Weekly Consistency'};
+const HOME_SECTION_LABELS={mev:'MEV warning',meso:'Active Cycle',autoRoutine:'Auto Routine',physio:'Physio & Stretching',startEmpty:'Start Empty Workout',chart:'Weekly Consistency',muscles:'Muscle Consistency'};
+// 2026-12-02 (user: "I can't slide / change position of all the widgets on the home screen"): only meso / startEmpty / chart carried a drag key, so the
+// Auto Routine and Physio buttons (and the Muscle Consistency card, which lived inside the Weekly Consistency section) could neither be picked up nor
+// dropped onto. Every widget now has a key. The saved order is read through here: unknown keys are dropped, and any widget the saved layout doesn't
+// know about yet slots in right after whichever widget precedes it in the default order — for a layout saved before this change that reproduces exactly
+// what was on screen (Auto Routine + Physio right under the cycle card, Muscle Consistency under Weekly Consistency), so nothing moves until you move it.
+function getHomeOrder(){
+  const out=[],seen=new Set();
+  (Array.isArray(state.homeLayout)?state.homeLayout:[]).forEach(k=>{if(HOME_DEFAULT_ORDER.includes(k)&&!seen.has(k)){seen.add(k);out.push(k);}});
+  HOME_DEFAULT_ORDER.forEach((k,i)=>{
+    if(seen.has(k))return;
+    let at=0;
+    for(let j=i-1;j>=0;j--){const p=out.indexOf(HOME_DEFAULT_ORDER[j]);if(p>-1){at=p+1;break;}}
+    out.splice(at,0,k);seen.add(k);
+  });
+  return out;
+}
 function applyHomeLayout(){
-  const order=state.homeLayout||['meso','startEmpty','chart'];
-  order.forEach((key,i)=>{
+  getHomeOrder().forEach((key,i)=>{
     const el=document.getElementById('home-sec-'+key);
     if(el)el.style.order=i;
   });
 }
-// ── HOME SECTION REORDER (long-press anywhere on a section to drag it) ──
+// ── HOME SECTION REORDER (long-press anywhere on a widget to drag it; the list scrolls itself when you hold near the top/bottom edge) ──
+// The paused-workout and Drive-sync banners stay pinned above every widget (order:-1) — they're alerts, not layout.
 function initHomeDragSort(){
   const container=document.getElementById('home-scroll');
   initLongPressDragSort(container,'.home-sec','data-home-key',null,(fromKey,toKey)=>{
-    const order=(state.homeLayout||['meso','startEmpty','chart']).slice();
+    const order=getHomeOrder();
     const fromIdx=order.indexOf(fromKey),toIdx=order.indexOf(toKey);
     if(fromIdx>-1&&toIdx>-1){
       const moved=order.splice(fromIdx,1)[0];
@@ -13825,6 +13907,16 @@ function buildExerciseCard(exIdx){
   const ex=activeWorkout.exercises[exIdx];
   const exData=getExercise(ex.exId)||{name:'Unknown',muscle:'',machine:'',secondary:'',note:'',bw:'no'};
   const wrap=document.createElement('div');wrap.className='exercise-card anim';wrap.id='ex-card-'+exIdx;wrap.setAttribute('data-ex-idx',exIdx);
+  if(ex.finished&&(ex.sets||[]).length>(ex.finished.sets||0))delete ex.finished; // sets were added after it was finished (Extend session etc.): reopen so they aren't hidden
+  if(ex.finished){
+    const doneN=(ex.sets||[]).filter(x=>x&&x.done).length,totalN=(ex.sets||[]).length;
+    wrap.classList.add('ex-finished');
+    wrap.innerHTML='<div class="exercise-header" style="align-items:center;cursor:pointer" onclick="toggleExerciseFinished('+exIdx+')">'
+      +'<div style="display:flex;align-items:center;gap:10px;min-width:0"><span class="ex-fin-tick">\u2713</span>'
+      +'<div style="min-width:0"><div class="exercise-name" style="color:var(--text2)">'+escHtml(exData.name)+'</div>'
+      +'<div class="exercise-meta">'+doneN+' of '+totalN+' set'+(totalN===1?'':'s')+' done \u00b7 tap to reopen</div></div></div></div>';
+    return wrap;
+  }
   const metaParts=[exData.muscle,exData.secondary,exData.machine].filter(Boolean);
   if(ex.repRange&&ex.repRange.max)metaParts.push('Target '+ex.repRange.min+'\u2013'+ex.repRange.max+' reps');
   const noteHtml=exData.note?'<div class="note-row"><span class="note-icon">📌</span><span class="note-text">'+escHtml(exData.note)+'</span></div>':'';
@@ -13844,6 +13936,7 @@ function buildExerciseCard(exIdx){
   wrap.innerHTML='<div class="exercise-header">'
     +'<div><div class="exercise-name" style="cursor:pointer;color:var(--accent)" onclick="openProgressModal(\''+ex.exId+'\')">'+escHtml(exData.name)+' \u203a</div><div class="exercise-meta">'+escHtml(metaParts.join(' · '))+'</div></div>'
     +'<div style="display:flex;gap:4px">'
+    +'<button class="btn btn-ghost btn-sm" onclick="toggleExerciseFinished('+exIdx+')" title="Mark this exercise finished" style="font-weight:700;'+((ex.sets||[]).length&&(ex.sets||[]).every(x=>x&&x.done)?'color:var(--green);border-color:var(--green)':'')+'">\u2713</button>'
     +'<button class="btn btn-ghost btn-sm" onclick="openNoteModal(\''+ex.exId+'\')">📌</button>'
     +'<button class="btn btn-ghost btn-sm" onclick="openSwitchExerciseModal('+exIdx+')" title="Switch Exercise">🔁</button>'
     +'<button class="btn btn-danger btn-sm" onclick="removeExercise('+exIdx+')">✕</button></div></div>'
@@ -14314,8 +14407,52 @@ function addExerciseToWorkout(exId){
   try{autoLinkNewSessionExercise(activeWorkout.exercises.length-1);}catch(e){console.error('auto-link of added exercise failed:',e);}
   renderActiveWorkout();
   updateWorkoutEstimate();
+  maybeAskAddToAutoPool(exId);
   // Scroll to new exercise
   setTimeout(()=>{const cards=document.querySelectorAll('.exercise-card');if(cards.length)cards[cards.length-1].scrollIntoView({behavior:'smooth',block:'nearest'});},100);
+}
+// 2026-12-02 (user: "If I add an exercise in auto it should ask whether to add it to the exercise pool"): adding an exercise by hand during an Auto Routine
+// session now asks whether it should join the Auto Routine pool, so future sessions can pick it too. Uses the in-app confirm (forgeConfirm) rather than a
+// native confirm() or a toast, for the reason the Switch Exercise undo fix documents: a blocking native dialog buries toasts. Skipped when:
+//  - it isn't an Auto Routine session (a routine session's exercises come from the routine, not the pool);
+//  - the pool is empty — rankCandidatesForMuscle then draws from EVERY routine exercise, and a pool holding just this one exercise would replace that
+//    with "only this one", so an unconfigured pool is never started by a side question;
+//  - the exercise is already in the pool, or was already asked about this session (answering "Not now" once is enough).
+// Delayed a moment so the picker has finished closing and the new card is on screen behind the question.
+function maybeAskAddToAutoPool(exId){
+  try{
+    if(!isActiveAutoRoutineSession())return;
+    const pool=state.autoRoutinePool;
+    if(!Array.isArray(pool)||!pool.length||pool.includes(exId))return;
+    const exData=getExercise(exId);if(!exData)return;
+    if(!Array.isArray(activeWorkout.poolAsked))activeWorkout.poolAsked=[];
+    if(activeWorkout.poolAsked.includes(exId))return;
+    activeWorkout.poolAsked.push(exId);
+    setTimeout(()=>{
+      try{
+        if(!isActiveAutoRoutineSession()||!Array.isArray(state.autoRoutinePool)||state.autoRoutinePool.includes(exId))return;
+        forgeConfirm('Add to Auto Routine pool?','\u201c'+exData.name+'\u201d isn\u2019t in your Auto Routine exercise pool. Add it so future Auto Routine sessions can pick it?',()=>{
+          if(!state.autoRoutinePool.includes(exId))state.autoRoutinePool.push(exId);
+          save();
+          showUndoToast('Added '+exData.name+' to your Auto Routine pool',()=>{
+            state.autoRoutinePool=state.autoRoutinePool.filter(id=>id!==exId);
+            save();
+          },{duration:6000});
+        },{okLabel:'Add to pool',cancelLabel:'Not now',danger:false});
+      }catch(e){console.error('auto pool prompt failed:',e);}
+    },350);
+  }catch(e){console.error('auto pool prompt failed:',e);}
+}
+// 2026-12-02 (user: "I should have a finished exercise type button, it can be a tick or something"): the tick in an exercise's header marks it finished — the
+// card folds down to one line (green tick, name, sets done) so the next exercise is in view; tapping that line reopens it. Nothing is deleted: unticked sets stay
+// as they were and are saved exactly as before (the flag lives only on the live workout/draft, never in history). The time estimate stops counting a finished
+// exercise's unticked sets. If sets are added to a finished exercise by something else (e.g. Extend session) it reopens by itself rather than hide them.
+function toggleExerciseFinished(exIdx){
+  if(!activeWorkout)return;
+  const ex=activeWorkout.exercises[exIdx];if(!ex)return;
+  if(ex.finished)delete ex.finished;
+  else if((ex.sets||[]).length)ex.finished={sets:ex.sets.length};
+  renderActiveWorkout();
 }
 function addSet(exIdx,toRoutine=true){
   const ex=activeWorkout.exercises[exIdx];
