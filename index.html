@@ -114,6 +114,10 @@ select option{background:var(--bg3);}textarea{resize:none;min-height:70px;}
 /* 2026-12-02: finished-exercise tick */
 .exercise-card.ex-finished{border-color:rgba(34,197,94,0.45);}
 .ex-fin-tick{width:26px;height:26px;border-radius:50%;background:var(--green);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex-shrink:0;}
+/* 2026-12-03: Home's merged Consistency card — Muscles | Sessions switch */
+.cons-tabs{display:inline-flex;gap:2px;padding:2px;background:var(--bg3);border-radius:8px;}
+.cons-tabs button{padding:5px 12px;border:none;border-radius:6px;font-family:inherit;font-size:11px;font-weight:700;cursor:pointer;background:transparent;color:var(--text3);}
+.cons-tabs button.active{background:var(--accent);color:#0a0a0f;}
 .tight-dots{width:30px;height:30px;border-radius:8px;border:none;background:transparent;color:var(--text2);cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-right:4px;}
 /* MESOCYCLE CARDS */
 .meso-card{background:var(--bg2);border-radius:var(--radius);margin:0 16px 12px;padding:16px;border:1px solid var(--border);box-shadow:var(--shadow);cursor:pointer;}
@@ -489,12 +493,15 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
     <div class="home-sec" id="home-sec-physio" data-home-key="physio" style="padding:6px 16px;">
       <button class="btn btn-ghost btn-full" onclick="openPhysioScreen()" style="font-size:13px;border-radius:var(--radius);">🧘 Physio &amp; Stretching</button>
     </div>
-    <div class="home-sec" id="home-sec-chart" data-home-key="chart">
-      <div class="sec-hdr"><span class="sec-hdr-title">Weekly Consistency</span></div>
-      <div id="weekly-consistency-chart" style="margin:0 16px 16px;padding:14px;background:var(--bg2);border-radius:var(--radius);"></div>
-    </div>
-    <div class="home-sec" id="home-sec-muscles" data-home-key="muscles">
-      <div id="muscle-consistency-chart" style="margin:0 16px 16px;padding:14px;background:var(--bg2);border-radius:var(--radius);"></div>
+    <div class="home-sec" id="home-sec-consistency" data-home-key="consistency">
+      <div class="sec-hdr"><span class="sec-hdr-title">Consistency</span>
+        <div class="cons-tabs" role="group" aria-label="Consistency view">
+          <button type="button" id="cons-tab-muscles" onclick="setHomeConsistencyTab('muscles')">Muscles</button>
+          <button type="button" id="cons-tab-sessions" onclick="setHomeConsistencyTab('sessions')">Sessions</button>
+        </div>
+      </div>
+      <div id="cons-pane-muscles"><div id="muscle-consistency-chart" style="margin:0 16px 16px;padding:14px;background:var(--bg2);border-radius:var(--radius);"></div></div>
+      <div id="cons-pane-sessions"><div id="weekly-consistency-chart" style="margin:0 16px 16px;padding:14px;background:var(--bg2);border-radius:var(--radius);"></div></div>
     </div>
   </div>
   <div class="bottom-nav" id="nav-home"></div>
@@ -719,6 +726,12 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
         <div class="small text3" id="ntfy-status" style="margin:8px 0 10px"></div>
         <button class="btn btn-ghost btn-full" onclick="sendNtfyTest()">Send a test reminder</button>
       </div>
+      <div class="section-label">Home Widgets</div>
+      <div style="padding:0 16px 14px">
+        <div class="small text2" style="margin-bottom:6px;line-height:1.6">Choose which widgets show on Home. To reorder them, press and hold a widget on Home and drag it (hold near the top or bottom edge to scroll). Hiding the MEV warning doesn't stop its phone reminders.</div>
+        <div id="home-widgets-list"></div>
+        <button class="btn btn-ghost btn-full" style="margin-top:10px" onclick="resetHomeLayout()">Reset order and show everything</button>
+      </div>
       <div class="section-label">Display</div>
       <div style="padding:0 16px 14px">
         <div class="input-label">Accent Color</div>
@@ -805,7 +818,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-02.1</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-03.1</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -1898,7 +1911,10 @@ const MEV_PAUSE_TEXT={holiday:'this week is marked as a holiday',ill:'this week 
 let ntfySyncTimer=null,ntfyInSync=false,ntfyResync=false;
 // HOME WIDGET ORDER (2026-12-02) — every widget on Home is now its own draggable section. This is the default top-to-bottom order; a saved layout that
 // predates a widget is topped up by getHomeOrder() so nothing jumps. Declared this early for the same boot-chain reason as the consts above (load() reads it).
-const HOME_DEFAULT_ORDER=['mev','meso','autoRoutine','physio','startEmpty','chart','muscles'];
+const HOME_DEFAULT_ORDER=['mev','meso','autoRoutine','physio','startEmpty','consistency'];
+// 2026-12-03: Weekly Consistency ('chart') and Muscle Consistency ('muscles') became one widget with a Muscles | Sessions switch. A saved layout that
+// still carries either old key keeps the merged widget at the place the FIRST of them held (getHomeOrder maps and de-duplicates).
+const HOME_KEY_ALIASES={chart:'consistency',muscles:'consistency'};
 // 2026-11-24: colour key + corner star + MEV streak on the card. The hues are the Review gauge's zone hues (LM_ZONE_COLORS), opaque.
 const MUSCLE_STREAK_LOOKBACK_WEEKS=104; // how far back the MEV streak is allowed to count (the grid itself shows 5 weeks)
 const MUSCLE_ZONE_COLORS={none:'var(--bg3)',under:'#ff8c00',mev:'#47c8ff',mav:'#2ed573',mrv:'#ff4757'};
@@ -5121,6 +5137,7 @@ function hideMevAlertToday(){
 function setMevAlertsEnabled(on){
   state.mevAlertsEnabled=!!on;
   save();
+  try{applyHomeLayout();syncHomeWidgetsUI();}catch(e){console.error('home widgets refresh failed:',e);}
   try{renderMevAlertBanner();}catch(e){console.error('MEV banner refresh failed:',e);}
 }
 
@@ -5494,7 +5511,7 @@ function toggleMesoExList(id){
 }
 
 
-const HOME_SECTION_LABELS={mev:'MEV warning',meso:'Active Cycle',autoRoutine:'Auto Routine',physio:'Physio & Stretching',startEmpty:'Start Empty Workout',chart:'Weekly Consistency',muscles:'Muscle Consistency'};
+const HOME_SECTION_LABELS={mev:'MEV warning',meso:'Active cycle',autoRoutine:'Auto Routine button',physio:'Physio & Stretching button',startEmpty:'Start Empty Workout button',consistency:'Consistency (Muscles / Sessions)'};
 // 2026-12-02 (user: "I can't slide / change position of all the widgets on the home screen"): only meso / startEmpty / chart carried a drag key, so the
 // Auto Routine and Physio buttons (and the Muscle Consistency card, which lived inside the Weekly Consistency section) could neither be picked up nor
 // dropped onto. Every widget now has a key. The saved order is read through here: unknown keys are dropped, and any widget the saved layout doesn't
@@ -5502,7 +5519,7 @@ const HOME_SECTION_LABELS={mev:'MEV warning',meso:'Active Cycle',autoRoutine:'Au
 // what was on screen (Auto Routine + Physio right under the cycle card, Muscle Consistency under Weekly Consistency), so nothing moves until you move it.
 function getHomeOrder(){
   const out=[],seen=new Set();
-  (Array.isArray(state.homeLayout)?state.homeLayout:[]).forEach(k=>{if(HOME_DEFAULT_ORDER.includes(k)&&!seen.has(k)){seen.add(k);out.push(k);}});
+  (Array.isArray(state.homeLayout)?state.homeLayout:[]).forEach(k0=>{const k=HOME_KEY_ALIASES[k0]||k0;if(HOME_DEFAULT_ORDER.includes(k)&&!seen.has(k)){seen.add(k);out.push(k);}});
   HOME_DEFAULT_ORDER.forEach((k,i)=>{
     if(seen.has(k))return;
     let at=0;
@@ -5514,7 +5531,9 @@ function getHomeOrder(){
 function applyHomeLayout(){
   getHomeOrder().forEach((key,i)=>{
     const el=document.getElementById('home-sec-'+key);
-    if(el)el.style.order=i;
+    if(!el)return;
+    el.style.order=i;
+    el.style.display=isHomeWidgetShown(key)?'':'none'; // a hidden widget takes no space and can't be picked up (zero-height items are skipped by the drag code)
   });
 }
 // ── HOME SECTION REORDER (long-press anywhere on a widget to drag it; the list scrolls itself when you hold near the top/bottom edge) ──
@@ -5529,8 +5548,70 @@ function initHomeDragSort(){
       order.splice(toIdx,0,moved);
       state.homeLayout=order;save();
       applyHomeLayout();
+      try{renderHomeWidgetsList();}catch(_e){}
     }
   });
+}
+// ── HOME WIDGET VISIBILITY (2026-12-03: "Do I need so many consistency widgets… can they be hidden?") ──
+// state.homeHidden = keys the user has switched off in Settings -> Home Widgets. The MEV warning is the exception: its on/off IS state.mevAlertsEnabled (the same
+// switch as Volume Alerts), and turning it off only hides the Home card — the engine and the ntfy reminders never look at it. Hidden widgets keep their place in the
+// saved order, so switching one back on puts it where it was.
+function isHomeWidgetShown(key){
+  if(key==='mev')return isMevAlertsEnabled();
+  return !(Array.isArray(state.homeHidden)&&state.homeHidden.includes(key));
+}
+function setHomeWidgetShown(key,on){
+  if(key==='mev'){setMevAlertsEnabled(on);return;}
+  const hidden=new Set(Array.isArray(state.homeHidden)?state.homeHidden:[]);
+  if(on)hidden.delete(key);else hidden.add(key);
+  state.homeHidden=[...hidden];
+  save();
+  applyHomeLayout();
+}
+function renderHomeWidgetsList(){ // listed in the order they currently sit on Home
+  const el=document.getElementById('home-widgets-list');
+  if(!el)return;
+  el.innerHTML=getHomeOrder().map(key=>{
+    const hint=key==='mev'?' <span class="text3">\u00b7 only appears when a muscle is heading below MEV</span>':'';
+    return '<label style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--border);cursor:pointer">'
+      +'<span class="small text2" style="min-width:0">'+escHtml(HOME_SECTION_LABELS[key]||key)+hint+'</span>'
+      +'<input type="checkbox" id="hw-'+key+'" '+(isHomeWidgetShown(key)?'checked ':'')+'onchange="setHomeWidgetShown(\''+key+'\',this.checked)" style="width:16px;height:16px;accent-color:var(--accent);flex-shrink:0"/></label>';
+  }).join('');
+}
+function syncHomeWidgetsUI(){ // checkbox states only (cheap; no re-render)
+  getHomeOrder().forEach(key=>{const c=document.getElementById('hw-'+key);if(c)c.checked=isHomeWidgetShown(key);});
+  const m=document.getElementById('mev-alerts-toggle');if(m)m.checked=isMevAlertsEnabled();
+}
+function resetHomeLayout(){
+  state.homeLayout=HOME_DEFAULT_ORDER.slice();
+  state.homeHidden=[];
+  state.mevAlertsEnabled=true;
+  save();
+  applyHomeLayout();
+  renderHomeWidgetsList();
+  syncHomeWidgetsUI();
+  try{renderMevAlertBanner();}catch(e){console.error('MEV banner refresh failed:',e);}
+}
+// ── CONSISTENCY WIDGET: Muscles | Sessions (2026-12-03) ──
+// The Weekly Consistency card ("Sessions": workouts per week vs your target) and the Muscle Consistency card ("Muscles": sets per muscle vs MEV/aim) are unchanged and
+// still render themselves; this only chooses which of the two panes is on screen. The choice is remembered. With no muscle rows (nothing tracked) the Muscles card hides
+// itself, so the switch falls back to Sessions and drops the Muscles button rather than show an empty pane.
+function setHomeConsistencyTab(tab){
+  state.homeConsistencyTab=tab==='sessions'?'sessions':'muscles';
+  save();
+  applyHomeConsistencyTab();
+}
+function applyHomeConsistencyTab(){
+  const mp=document.getElementById('cons-pane-muscles'),sp=document.getElementById('cons-pane-sessions');
+  if(!mp||!sp)return;
+  const mc=document.getElementById('muscle-consistency-chart');
+  const hasMuscles=!!mc&&mc.style.display!=='none';
+  const tab=(state.homeConsistencyTab==='sessions'||!hasMuscles)?'sessions':'muscles';
+  mp.style.display=tab==='muscles'?'':'none';
+  sp.style.display=tab==='sessions'?'':'none';
+  const bm=document.getElementById('cons-tab-muscles'),bs=document.getElementById('cons-tab-sessions');
+  if(bm){bm.style.display=hasMuscles?'':'none';bm.classList.toggle('active',tab==='muscles');bm.setAttribute('aria-pressed',String(tab==='muscles'));}
+  if(bs){bs.classList.toggle('active',tab==='sessions');bs.setAttribute('aria-pressed',String(tab==='sessions'));}
 }
 function renderHomeScreen(){
   applyHomeLayout();
@@ -5541,6 +5622,7 @@ function renderHomeScreen(){
   renderWeeklyConsistencyChart();
   try{renderMuscleConsistencyChart();}catch(e){console.error('muscle consistency render failed:',e);}
   try{renderMevAlertBanner();}catch(e){console.error('MEV alert banner render failed:',e);}
+  try{applyHomeConsistencyTab();}catch(e){console.error('consistency switch failed:',e);}
 }
 function renderRoutinesList(){
   renderHomeScreen();
@@ -19163,6 +19245,7 @@ function escHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').
       catch(e){console.error('MEV interval refresh failed:',e);}
     },10*60*1000);
     queueNtfySync(4000);
+    try{renderHomeWidgetsList();}catch(e){console.error('home widgets list failed:',e);}
   }catch(e){console.error('initMevAndNtfy failed:',e);}
 })();
 </script>
