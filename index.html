@@ -118,6 +118,12 @@ select option{background:var(--bg3);}textarea{resize:none;min-height:70px;}
 .cons-tabs{display:inline-flex;gap:2px;padding:2px;background:var(--bg3);border-radius:8px;}
 .cons-tabs button{padding:5px 12px;border:none;border-radius:6px;font-family:inherit;font-size:11px;font-weight:700;cursor:pointer;background:transparent;color:var(--text3);}
 .cons-tabs button.active{background:var(--accent);color:#0a0a0f;}
+/* 2026-12-04: the MEV strip at the top of the Consistency widget (folded to one line until tapped) */
+.mev-strip{margin:0 16px 10px;border:1px solid var(--orange);border-radius:var(--radius-sm);background:var(--bg2);overflow:hidden;}
+.mev-strip-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;cursor:pointer;}
+.mev-strip-title{font-size:13px;font-weight:600;color:var(--orange);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.mev-strip-meta{font-size:11px;color:var(--text2);flex-shrink:0;white-space:nowrap;}
+.mev-strip-body{padding:0 12px 10px;}
 .tight-dots{width:30px;height:30px;border-radius:8px;border:none;background:transparent;color:var(--text2);cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-right:4px;}
 /* MESOCYCLE CARDS */
 .meso-card{background:var(--bg2);border-radius:var(--radius);margin:0 16px 12px;padding:16px;border:1px solid var(--border);box-shadow:var(--shadow);cursor:pointer;}
@@ -480,7 +486,6 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
   <div class="scroll pb" id="home-scroll" style="display:flex;flex-direction:column;padding-top:6px;">
     <div id="paused-workout-banner" style="order:-1"></div>
     <div id="google-sync-banner" style="order:-1"></div>
-    <div class="home-sec" id="home-sec-mev" data-home-key="mev"><div id="mev-alert-banner"></div></div>
     <div class="home-sec" id="home-sec-meso" data-home-key="meso">
       <div id="active-meso-hero"></div>
     </div>
@@ -500,6 +505,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
           <button type="button" id="cons-tab-sessions" onclick="setHomeConsistencyTab('sessions')">Sessions</button>
         </div>
       </div>
+      <div id="mev-alert-banner"></div>
       <div id="cons-pane-muscles"><div id="muscle-consistency-chart" style="margin:0 16px 16px;padding:14px;background:var(--bg2);border-radius:var(--radius);"></div></div>
       <div id="cons-pane-sessions"><div id="weekly-consistency-chart" style="margin:0 16px 16px;padding:14px;background:var(--bg2);border-radius:var(--radius);"></div></div>
     </div>
@@ -701,7 +707,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
       <div class="section-label">Volume Alerts</div>
       <div style="padding:0 16px 14px">
-        <div class="small text2" style="margin-bottom:10px;line-height:1.6">Warns you on Home when a muscle you're training looks set to finish the week (Monday 04:30 GMT to Monday 04:30 GMT) below its MEV — judged from the sets you've done so far plus that muscle's usual weekly pace. "Training" means your focus muscles (Home → Muscle Consistency); with none chosen, every muscle you've trained in the last 5 weeks. Paused for weeks marked holiday, ill or deload, and during a deload rotation.</div>
+        <div class="small text2" style="margin-bottom:10px;line-height:1.6">Warns you on Home — a strip at the top of the Consistency widget, plus a 📉 mark on that muscle's This wk cell — when a muscle you're training looks set to finish the week (Monday 04:30 GMT to Monday 04:30 GMT) below its MEV, judged from the sets you've done so far plus that muscle's usual weekly pace. "Training" means your focus muscles (set in the Muscles view); with none chosen, every muscle you've trained in the last 5 weeks. Paused for weeks marked holiday, ill or deload, and during a deload rotation.</div>
         <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
           <input type="checkbox" id="mev-alerts-toggle" onchange="setMevAlertsEnabled(this.checked)" style="width:16px;height:16px;accent-color:var(--accent)"/>
           <span class="small text2">Show MEV warnings on Home</span>
@@ -728,7 +734,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
       <div class="section-label">Home Widgets</div>
       <div style="padding:0 16px 14px">
-        <div class="small text2" style="margin-bottom:6px;line-height:1.6">Choose which widgets show on Home. To reorder them, press and hold a widget on Home and drag it (hold near the top or bottom edge to scroll). Hiding the MEV warning doesn't stop its phone reminders.</div>
+        <div class="small text2" style="margin-bottom:6px;line-height:1.6">Choose which widgets show on Home. To reorder them, press and hold a widget on Home and drag it (hold near the top or bottom edge to scroll). The MEV strip lives inside Consistency, so hiding that hides the strip too — phone reminders aren't affected.</div>
         <div id="home-widgets-list"></div>
         <button class="btn btn-ghost btn-full" style="margin-top:10px" onclick="resetHomeLayout()">Reset order and show everything</button>
       </div>
@@ -818,7 +824,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-03.1</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-04.1</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -1909,9 +1915,10 @@ const NTFY_MIN_LEAD_MS=2*6e4;          // never schedule a reminder less than 2 
 const NTFY_DEFAULT_TIME='18:00';
 const MEV_PAUSE_TEXT={holiday:'this week is marked as a holiday',ill:'this week is marked as ill','deload-week':'this week is marked as a deload','deload-cycle':'your active mesocycle is in its deload rotation'};
 let ntfySyncTimer=null,ntfyInSync=false,ntfyResync=false;
+let mevStripOpen=false; // the MEV strip shows one line until tapped; not saved — it starts folded on every open
 // HOME WIDGET ORDER (2026-12-02) — every widget on Home is now its own draggable section. This is the default top-to-bottom order; a saved layout that
 // predates a widget is topped up by getHomeOrder() so nothing jumps. Declared this early for the same boot-chain reason as the consts above (load() reads it).
-const HOME_DEFAULT_ORDER=['mev','meso','autoRoutine','physio','startEmpty','consistency'];
+const HOME_DEFAULT_ORDER=['meso','autoRoutine','physio','startEmpty','consistency']; // 2026-12-04: the MEV card is now a strip inside 'consistency', so a saved 'mev' key is simply ignored
 // 2026-12-03: Weekly Consistency ('chart') and Muscle Consistency ('muscles') became one widget with a Muscles | Sessions switch. A saved layout that
 // still carries either old key keeps the merged widget at the place the FIRST of them held (getHomeOrder maps and de-duplicates).
 const HOME_KEY_ALIASES={chart:'consistency',muscles:'consistency'};
@@ -5016,6 +5023,7 @@ function renderMuscleConsistencyChart(){
     +editor+labelRow+overallRow+rowsHtml+restingLine+banner+action+key
     +'<div class="small text3" style="font-size:10.5px;line-height:1.45;margin-top:10px">Tap a muscle for the week-by-week numbers. Tap Overall to mark weeks off.'
     +(anyEstimated?' Weeks before a target was recorded are checked against the muscle\u2019s minimum (MEV), marked ~.':'')+'</div>';
+  try{decorateMuscleCardMev();}catch(e){console.error('MEV markers failed:',e);} // 2026-12-04: re-add the 📉 marks the redraw just wiped
 }
 // ── MEV ALERTS (2026-11-24 request: "notify me when it thinks I won't be achieving at least MEV for the muscles I am actively training")
 // + PHONE REMINDERS THROUGH NTFY (2026-11-27: "a reminder on a day when I haven't trained, not a day when I have") ──
@@ -5109,25 +5117,76 @@ function updateMevAlertsStatusLine(report){
   el.textContent='Watching '+report.checked+' muscle'+(report.checked===1?'':'s')+' \u2014 '
     +(n?n+' heading below MEV this week: '+report.items.map(i=>i.muscle).join(', ')+'.':'none heading below MEV right now.');
 }
+// 2026-12-04: the MEV warning is no longer a card of its own — the Muscle Consistency card already shows each muscle's week, so the warning is folded into that
+// widget: a one-line STRIP at the top of Consistency (visible on both tabs; tap it for the per-muscle projection, sets needed and streak at stake) and a 📉 mark on the
+// "This wk" cell of every flagged muscle in the Muscles view, so you can tell which orange cells are actually behind pace. The engine (getMevRiskReport), the
+// Volume Alerts switch and the ntfy reminders are unchanged; "Hide for today" still hides the strip for the app day.
 function renderMevAlertBanner(){
   const el=document.getElementById('mev-alert-banner');
   const report=getMevRiskReport();
   updateMevAlertsStatusLine(report);
+  try{decorateMuscleCardMev(report);}catch(e){console.error('MEV markers failed:',e);}
   if(!el)return;
   if(!isMevAlertsEnabled()||report.paused||!report.items.length||state.mevAlertHiddenDay===getAppDayIndex()){el.innerHTML='';return;}
-  const rows=report.items.map(it=>{
-    const col=it.unreachable?'var(--red)':'var(--orange)';
-    return '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--border)">'
-      +'<div style="min-width:0"><div style="font-weight:600;display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:50%;flex-shrink:0;background:'+(MUSCLE_COLORS[it.muscle]||'var(--text3)')+'"></span>'+escHtml(it.muscle)+'</div>'
-      +'<div class="small text2" style="margin-top:2px">'+mevItemDetail(it)+'</div></div>'
-      +'<div style="text-align:right;flex-shrink:0"><div style="font-weight:700;color:'+col+'">'+mevFmt(it.done)+' / '+mevFmt(it.mev)+'</div><div class="small text3" style="font-size:10.5px">sets \u00b7 MEV</div></div></div>';
-  }).join('');
-  el.innerHTML='<div style="margin:12px 16px 4px;padding:14px;background:var(--bg2);border:1px solid var(--orange);border-radius:var(--radius)">'
-    +'<div style="font-weight:600;color:var(--orange)">\ud83d\udcc9 Heading below MEV this week</div>'
-    +'<div class="small text2" style="margin:3px 0 8px">'+mevTimeLeftLabel(report.daysLeft)+' \u00b7 judged from your usual weekly sets</div>'
-    +rows
-    +'<div style="display:flex;gap:8px;margin-top:10px"><button class="btn btn-primary flex-1" style="flex:1.7" onclick="trainWhatsLeft()">\ud83c\udfaf Train what\u2019s left</button>'
-    +'<button class="btn btn-ghost flex-1" onclick="hideMevAlertToday()">Hide today</button></div></div>';
+  const n=report.items.length;
+  const head='<div class="mev-strip-head" role="button" aria-expanded="'+(mevStripOpen?'true':'false')+'" onclick="toggleMevStrip()">'
+    +'<span class="mev-strip-title">\ud83d\udcc9 '+n+' muscle'+(n===1?'':'s')+' heading below MEV</span>'
+    +'<span class="mev-strip-meta">'+mevTimeLeftLabel(report.daysLeft)+' '+(mevStripOpen?'\u25b4':'\u25be')+'</span></div>';
+  let body='';
+  if(mevStripOpen){
+    body='<div class="mev-strip-body">'+report.items.map(it=>{
+      const col=it.unreachable?'var(--red)':'var(--orange)';
+      return '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--border)">'
+        +'<div style="min-width:0"><div style="font-weight:600;display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:50%;flex-shrink:0;background:'+(MUSCLE_COLORS[it.muscle]||'var(--text3)')+'"></span>'+escHtml(it.muscle)+'</div>'
+        +'<div class="small text2" style="margin-top:2px">'+mevItemDetail(it)+'</div></div>'
+        +'<div style="text-align:right;flex-shrink:0"><div style="font-weight:700;color:'+col+'">'+mevFmt(it.done)+' / '+mevFmt(it.mev)+'</div><div class="small text3" style="font-size:10.5px">sets \u00b7 MEV</div></div></div>';
+    }).join('')
+    +'<div style="text-align:right;margin-top:4px"><button type="button" class="btn btn-ghost btn-sm" onclick="hideMevAlertToday()">Hide for today</button></div></div>';
+  }
+  el.innerHTML='<div class="mev-strip">'+head+body+'</div>';
+}
+function toggleMevStrip(){
+  mevStripOpen=!mevStripOpen;
+  try{renderMevAlertBanner();}catch(e){console.error('MEV strip refresh failed:',e);}
+}
+// The 📉 mark: added to the DOM after the Muscle card has drawn (renderMuscleConsistencyChart calls this as its last step, and renderMevAlertBanner calls it too,
+// so it survives the card's own re-renders — row taps, the 5w/12w switch, the focus picker). Idempotent: it clears its own marks first. The card's rows are
+// .mc-row elements laid out label | one cell per week | total, so "This wk" is always the second-to-last child; the 12-week view uses small boxes, so it gets a dot.
+function decorateMuscleCardMev(report){
+  const card=document.getElementById('muscle-consistency-chart');
+  if(!card)return;
+  card.querySelectorAll('.mev-behind').forEach(n=>n.remove());
+  if(!isMevAlertsEnabled())return;
+  report=report||getMevRiskReport();
+  if(report.paused||!report.items.length)return;
+  let marked=0,compactMark=false;
+  report.items.forEach(it=>{
+    const row=card.querySelector('.mc-row[onclick="toggleMuscleConsistencyRow(\''+it.muscle+'\')"]');
+    if(!row||row.children.length<3)return;
+    const cell=row.children[row.children.length-2];
+    const mark=document.createElement('span');
+    mark.className='mev-behind';
+    mark.title='Behind pace for MEV';
+    if(cell.offsetHeight&&cell.offsetHeight<22){ // compact (12-week) cell
+      compactMark=true;
+      mark.style.cssText='position:absolute;top:-3px;left:-3px;width:6px;height:6px;border-radius:50%;background:var(--red);pointer-events:none';
+    }else{
+      mark.textContent='\ud83d\udcc9';
+      mark.style.cssText='position:absolute;top:-6px;left:-5px;font-size:10px;line-height:1;pointer-events:none;text-shadow:0 0 2px #000,0 0 3px #000';
+    }
+    cell.appendChild(mark);
+    marked++;
+  });
+  if(marked){ // a legend entry beside "Hit that week's target"
+    const ref=[...card.querySelectorAll('span')].find(x=>/Hit that week/.test(x.textContent)&&x.parentElement&&x.parentElement.children.length>1);
+    if(ref){
+      const k=document.createElement('span');
+      k.className='mev-behind';
+      k.style.whiteSpace='nowrap';
+      k.innerHTML=(compactMark?'<span style="color:var(--red)">\u25cf</span>':'\ud83d\udcc9')+' Behind pace for MEV'; // the legend shows whichever mark is on screen
+      ref.parentElement.appendChild(k);
+    }
+  }
 }
 function hideMevAlertToday(){
   state.mevAlertHiddenDay=getAppDayIndex(); // same 04:30 GMT day rule as everything else — it comes back tomorrow if still true
@@ -5137,7 +5196,7 @@ function hideMevAlertToday(){
 function setMevAlertsEnabled(on){
   state.mevAlertsEnabled=!!on;
   save();
-  try{applyHomeLayout();syncHomeWidgetsUI();}catch(e){console.error('home widgets refresh failed:',e);}
+  try{syncHomeWidgetsUI();}catch(e){console.error('home widgets refresh failed:',e);}
   try{renderMevAlertBanner();}catch(e){console.error('MEV banner refresh failed:',e);}
 }
 
@@ -5511,7 +5570,7 @@ function toggleMesoExList(id){
 }
 
 
-const HOME_SECTION_LABELS={mev:'MEV warning',meso:'Active cycle',autoRoutine:'Auto Routine button',physio:'Physio & Stretching button',startEmpty:'Start Empty Workout button',consistency:'Consistency (Muscles / Sessions)'};
+const HOME_SECTION_LABELS={meso:'Active cycle',autoRoutine:'Auto Routine button',physio:'Physio & Stretching button',startEmpty:'Start Empty Workout button',consistency:'Consistency (Muscles / Sessions, with the MEV strip)'};
 // 2026-12-02 (user: "I can't slide / change position of all the widgets on the home screen"): only meso / startEmpty / chart carried a drag key, so the
 // Auto Routine and Physio buttons (and the Muscle Consistency card, which lived inside the Weekly Consistency section) could neither be picked up nor
 // dropped onto. Every widget now has a key. The saved order is read through here: unknown keys are dropped, and any widget the saved layout doesn't
@@ -5553,15 +5612,12 @@ function initHomeDragSort(){
   });
 }
 // ── HOME WIDGET VISIBILITY (2026-12-03: "Do I need so many consistency widgets… can they be hidden?") ──
-// state.homeHidden = keys the user has switched off in Settings -> Home Widgets. The MEV warning is the exception: its on/off IS state.mevAlertsEnabled (the same
-// switch as Volume Alerts), and turning it off only hides the Home card — the engine and the ntfy reminders never look at it. Hidden widgets keep their place in the
-// saved order, so switching one back on puts it where it was.
+// state.homeHidden = keys the user has switched off in Settings -> Home Widgets. Hidden widgets keep their place in the saved order, so switching one back on
+// puts it where it was. (The MEV strip lives inside the Consistency widget: hiding that widget hides the strip too, and never touches the ntfy reminders.)
 function isHomeWidgetShown(key){
-  if(key==='mev')return isMevAlertsEnabled();
   return !(Array.isArray(state.homeHidden)&&state.homeHidden.includes(key));
 }
 function setHomeWidgetShown(key,on){
-  if(key==='mev'){setMevAlertsEnabled(on);return;}
   const hidden=new Set(Array.isArray(state.homeHidden)?state.homeHidden:[]);
   if(on)hidden.delete(key);else hidden.add(key);
   state.homeHidden=[...hidden];
@@ -5572,9 +5628,8 @@ function renderHomeWidgetsList(){ // listed in the order they currently sit on H
   const el=document.getElementById('home-widgets-list');
   if(!el)return;
   el.innerHTML=getHomeOrder().map(key=>{
-    const hint=key==='mev'?' <span class="text3">\u00b7 only appears when a muscle is heading below MEV</span>':'';
     return '<label style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--border);cursor:pointer">'
-      +'<span class="small text2" style="min-width:0">'+escHtml(HOME_SECTION_LABELS[key]||key)+hint+'</span>'
+      +'<span class="small text2" style="min-width:0">'+escHtml(HOME_SECTION_LABELS[key]||key)+'</span>'
       +'<input type="checkbox" id="hw-'+key+'" '+(isHomeWidgetShown(key)?'checked ':'')+'onchange="setHomeWidgetShown(\''+key+'\',this.checked)" style="width:16px;height:16px;accent-color:var(--accent);flex-shrink:0"/></label>';
   }).join('');
 }
