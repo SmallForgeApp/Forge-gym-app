@@ -824,7 +824,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-04.1</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-05.1</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -930,6 +930,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       <button class="btn btn-ghost btn-sm" id="picker-back-btn" onclick="pickerBack()" style="flex-shrink:0;display:none">← Back</button>
       <div class="modal-title" id="picker-title" style="padding:0;flex:1">Select Muscle</div>
     </div>
+    <div id="picker-source-tabs" style="display:none;padding:8px 16px 0;gap:6px;flex-wrap:wrap"></div>
     <div id="picker-search-wrap" style="padding:8px 16px 0;display:none">
       <input type="text" id="picker-search-input" placeholder="Search exercises…" oninput="pickerSearch(this.value)" style="width:100%"/>
     </div>
@@ -941,6 +942,19 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
     <div class="modal-actions" style="padding-top:4px">
       <button class="btn btn-ghost flex-1" onclick="closeModal('modal-add-exercise')">Cancel</button>
       <button class="btn btn-ghost flex-1" onclick="openNewExerciseModalFromWorkout()">＋ Custom</button>
+    </div>
+  </div>
+</div>
+<div class="modal-overlay" id="modal-pool-offer">
+  <div class="modal"><div class="modal-handle"></div>
+    <div class="modal-title">Add to your Auto Routine pool?</div>
+    <div class="modal-body">
+      <div class="small text3 mb8" id="pool-offer-intro"></div>
+      <div id="pool-offer-list" style="max-height:44vh;overflow-y:auto"></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost flex-1" onclick="skipPoolOffer()">Not now</button>
+      <button class="btn btn-primary flex-1" onclick="confirmPoolOffer()">Add ticked</button>
     </div>
   </div>
 </div>
@@ -1013,6 +1027,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
     <div class="modal-title">Auto Routine Exercise Pool</div>
     <div class="modal-body">
       <div class="small text3 mb8">Only exercises checked here are ever candidates for Auto Routine — separate from what's in your fixed routines, so you control exactly what it's allowed to pick. Tap 📌 on any exercise to always use it for its muscle instead of letting freshness-rotation choose. Tap ⇅ to make one come up more (▲) or less (▼) often than the others for its muscle — it still rotates, just weighted.</div>
+      <label style="display:flex;align-items:center;gap:8px;margin:0 0 10px;cursor:pointer"><input type="checkbox" id="pool-ask-new" onchange="setPoolAskNew(this.checked)" style="width:16px;height:16px;accent-color:var(--accent)"/><span class="small text2">After a workout, ask whether exercises I did for the first time should join the pool</span></label>
       <div id="auto-routine-pool-tabs" style="display:flex;gap:6px;margin-bottom:8px"></div>
       <div id="auto-routine-pool-list" style="max-height:52vh;overflow-y:auto"></div>
     </div>
@@ -1916,6 +1931,7 @@ const NTFY_DEFAULT_TIME='18:00';
 const MEV_PAUSE_TEXT={holiday:'this week is marked as a holiday',ill:'this week is marked as ill','deload-week':'this week is marked as a deload','deload-cycle':'your active mesocycle is in its deload rotation'};
 let ntfySyncTimer=null,ntfyInSync=false,ntfyResync=false;
 let mevStripOpen=false; // the MEV strip shows one line until tapped; not saved — it starts folded on every open
+let mevBootReady=false; // set just before the startup renders. Until then the alert engine would reach consts declared further down the script, so the early boot-time Home draw skips the strip/markers (the startup render draws them)
 // HOME WIDGET ORDER (2026-12-02) — every widget on Home is now its own draggable section. This is the default top-to-bottom order; a saved layout that
 // predates a widget is topped up by getHomeOrder() so nothing jumps. Declared this early for the same boot-chain reason as the consts above (load() reads it).
 const HOME_DEFAULT_ORDER=['meso','autoRoutine','physio','startEmpty','consistency']; // 2026-12-04: the MEV card is now a strip inside 'consistency', so a saved 'mev' key is simply ignored
@@ -5122,6 +5138,7 @@ function updateMevAlertsStatusLine(report){
 // "This wk" cell of every flagged muscle in the Muscles view, so you can tell which orange cells are actually behind pace. The engine (getMevRiskReport), the
 // Volume Alerts switch and the ntfy reminders are unchanged; "Hide for today" still hides the strip for the app day.
 function renderMevAlertBanner(){
+  if(!mevBootReady)return;
   const el=document.getElementById('mev-alert-banner');
   const report=getMevRiskReport();
   updateMevAlertsStatusLine(report);
@@ -5154,7 +5171,7 @@ function toggleMevStrip(){
 // .mc-row elements laid out label | one cell per week | total, so "This wk" is always the second-to-last child; the 12-week view uses small boxes, so it gets a dot.
 function decorateMuscleCardMev(report){
   const card=document.getElementById('muscle-consistency-chart');
-  if(!card)return;
+  if(!card||!mevBootReady)return;
   card.querySelectorAll('.mev-behind').forEach(n=>n.remove());
   if(!isMevAlertsEnabled())return;
   report=report||getMevRiskReport();
@@ -13278,6 +13295,7 @@ function openExtendAutoSessionModal(){
 let autoRoutinePoolTab='selected';
 function openAutoRoutinePoolModal(){
   if(!state.autoRoutinePool)state.autoRoutinePool=[];
+  const askBox=document.getElementById('pool-ask-new');if(askBox)askBox.checked=state.poolAskNewExercises!==false;
   autoRoutinePoolTab='selected';
   renderAutoRoutinePoolList();
   openModal('modal-auto-routine-pool');
@@ -14544,42 +14562,88 @@ function addExerciseToWorkout(exId){
   try{autoLinkNewSessionExercise(activeWorkout.exercises.length-1);}catch(e){console.error('auto-link of added exercise failed:',e);}
   renderActiveWorkout();
   updateWorkoutEstimate();
-  maybeAskAddToAutoPool(exId);
   // Scroll to new exercise
   setTimeout(()=>{const cards=document.querySelectorAll('.exercise-card');if(cards.length)cards[cards.length-1].scrollIntoView({behavior:'smooth',block:'nearest'});},100);
 }
-// 2026-12-02 (user: "If I add an exercise in auto it should ask whether to add it to the exercise pool"): adding an exercise by hand during an Auto Routine
-// session now asks whether it should join the Auto Routine pool, so future sessions can pick it too. Uses the in-app confirm (forgeConfirm) rather than a
-// native confirm() or a toast, for the reason the Switch Exercise undo fix documents: a blocking native dialog buries toasts. Skipped when:
-//  - it isn't an Auto Routine session (a routine session's exercises come from the routine, not the pool);
-//  - the pool is empty — rankCandidatesForMuscle then draws from EVERY routine exercise, and a pool holding just this one exercise would replace that
-//    with "only this one", so an unconfigured pool is never started by a side question;
-//  - the exercise is already in the pool, or was already asked about this session (answering "Not now" once is enough).
-// Delayed a moment so the picker has finished closing and the new card is on screen behind the question.
-function maybeAskAddToAutoPool(exId){
-  try{
-    if(!isActiveAutoRoutineSession())return;
-    const pool=state.autoRoutinePool;
-    if(!Array.isArray(pool)||!pool.length||pool.includes(exId))return;
-    const exData=getExercise(exId);if(!exData)return;
-    if(!Array.isArray(activeWorkout.poolAsked))activeWorkout.poolAsked=[];
-    if(activeWorkout.poolAsked.includes(exId))return;
-    activeWorkout.poolAsked.push(exId);
-    setTimeout(()=>{
-      try{
-        if(!isActiveAutoRoutineSession()||!Array.isArray(state.autoRoutinePool)||state.autoRoutinePool.includes(exId))return;
-        forgeConfirm('Add to Auto Routine pool?','\u201c'+exData.name+'\u201d isn\u2019t in your Auto Routine exercise pool. Add it so future Auto Routine sessions can pick it?',()=>{
-          if(!state.autoRoutinePool.includes(exId))state.autoRoutinePool.push(exId);
-          save();
-          showUndoToast('Added '+exData.name+' to your Auto Routine pool',()=>{
-            state.autoRoutinePool=state.autoRoutinePool.filter(id=>id!==exId);
-            save();
-          },{duration:6000});
-        },{okLabel:'Add to pool',cancelLabel:'Not now',danger:false});
-      }catch(e){console.error('auto pool prompt failed:',e);}
-    },350);
-  }catch(e){console.error('auto pool prompt failed:',e);}
+// 2026-12-05 (user: "have any new exercise used in a workout of any type ask if it should go in the auto session pool of exercises after a workout has been
+// completed") — REPLACES the mid-session question of 2026-12-02 (adding an exercise during an Auto session used to ask straight away). Now, when ANY workout is
+// finished (routine, Auto or empty), every exercise that was performed (>=1 ticked set) for the FIRST time ever and isn't in the Auto pool is offered once, as a
+// tick list after the workout is saved. First-time-only is deliberate: an exercise you keep out of the pool on purpose is never asked about again, so it can't nag.
+// Quiet when: the pool is empty (Auto Routine then draws from every routine exercise, and a pool holding just this one would replace that), or the switch in the
+// pool editor is off. The ids wait in state.poolOfferPending until the question can be shown (not mid-workout, no other dialog open), including across a restart;
+// opening the question clears them, so dismissing it any way counts as "not now".
+let poolOfferIds=[],poolOfferRetry=0;
+function getNewExercisesForPoolOffer(workout,previousHistory){
+  const performedBefore=new Set();
+  previousHistory.forEach(w=>(w.exercises||[]).forEach(e=>{if((e.sets||[]).some(x=>x&&x.done))performedBefore.add(e.exId);}));
+  const pool=new Set(state.autoRoutinePool||[]),seen=new Set(),out=[];
+  (workout.exercises||[]).forEach(e=>{
+    if(!e||seen.has(e.exId))return;
+    seen.add(e.exId);
+    if(!(e.sets||[]).some(x=>x&&x.done))return;
+    if(pool.has(e.exId)||performedBefore.has(e.exId)||!getExercise(e.exId))return;
+    out.push(e.exId);
+  });
+  return out;
 }
+function queuePoolOfferFromFinishedWorkout(saved){
+  if(!saved||state.poolAskNewExercises===false)return;
+  if(!Array.isArray(state.autoRoutinePool)||!state.autoRoutinePool.length)return;
+  const w=state.history[0];if(!w)return;
+  const ids=getNewExercisesForPoolOffer(w,state.history.slice(1));
+  if(!ids.length)return;
+  const cur=new Set(Array.isArray(state.poolOfferPending)?state.poolOfferPending:[]);
+  ids.forEach(id=>cur.add(id));
+  state.poolOfferPending=[...cur];
+  save();
+}
+function maybeShowPoolOffer(){
+  try{
+    const pend=Array.isArray(state.poolOfferPending)?state.poolOfferPending:[];
+    if(!pend.length)return;
+    const pool=new Set(state.autoRoutinePool||[]);
+    const ids=pend.filter(id=>getExercise(id)&&!pool.has(id));
+    if(!ids.length||state.poolAskNewExercises===false||!pool.size){state.poolOfferPending=[];save();return;}
+    if(activeWorkout)return; // never mid-workout; it's asked after the next one ends (or on the next open)
+    if(document.querySelector('.modal-overlay.open')){if(poolOfferRetry++<20)setTimeout(maybeShowPoolOffer,1500);return;}
+    poolOfferRetry=0;
+    openPoolNewExercisesModal(ids);
+  }catch(e){console.error('pool offer failed:',e);}
+}
+function openPoolNewExercisesModal(ids){
+  poolOfferIds=ids.slice();
+  state.poolOfferPending=[];save(); // asked once — however it's dismissed, these exercises are no longer "new"
+  document.getElementById('pool-offer-intro').textContent=ids.length===1
+    ?'You did this exercise for the first time. Tick it if Auto Routine is allowed to pick it from now on.'
+    :'You did these exercises for the first time. Tick the ones Auto Routine is allowed to pick from now on.';
+  const list=document.getElementById('pool-offer-list');list.innerHTML='';
+  ids.forEach(id=>{
+    const ex=getExercise(id);if(!ex)return;
+    const row=document.createElement('label');
+    row.style.cssText='display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);cursor:pointer';
+    const box=document.createElement('input');box.type='checkbox';box.checked=true;box.dataset.exid=id;
+    box.style.cssText='width:18px;height:18px;accent-color:var(--accent);flex-shrink:0';
+    const txt=document.createElement('div');txt.style.minWidth='0';
+    txt.innerHTML='<div class="bold" style="font-size:14px">'+escHtml(ex.name)+'</div><div class="small text3" style="display:flex;align-items:center;gap:6px;margin-top:2px"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:'+(MUSCLE_COLORS[ex.muscle]||'#aaa')+'"></span>'+escHtml(ex.muscle||'Other')+'</div>';
+    row.appendChild(box);row.appendChild(txt);list.appendChild(row);
+  });
+  openModal('modal-pool-offer');
+}
+function confirmPoolOffer(){
+  const ids=[...document.querySelectorAll('#pool-offer-list input')].filter(i=>i.checked).map(i=>i.dataset.exid);
+  closeModal('modal-pool-offer');
+  if(!ids.length)return;
+  if(!Array.isArray(state.autoRoutinePool))state.autoRoutinePool=[];
+  const added=ids.filter(id=>!state.autoRoutinePool.includes(id));
+  added.forEach(id=>state.autoRoutinePool.push(id));
+  save();
+  if(added.length)showUndoToast('Added '+added.length+' exercise'+(added.length===1?'':'s')+' to your Auto Routine pool',()=>{
+    state.autoRoutinePool=state.autoRoutinePool.filter(id=>!added.includes(id));
+    save();
+  },{duration:6000});
+}
+function skipPoolOffer(){closeModal('modal-pool-offer');}
+function setPoolAskNew(on){state.poolAskNewExercises=!!on;save();}
 // 2026-12-02 (user: "I should have a finished exercise type button, it can be a tick or something"): the tick in an exercise's header marks it finished — the
 // card folds down to one line (green tick, name, sets done) so the next exercise is in view; tapping that line reopens it. Nothing is deleted: unticked sets stay
 // as they were and are saved exactly as before (the flag lives only on the live workout/draft, never in history). The time estimate stops counting a finished
@@ -15085,7 +15149,7 @@ function ungroupSuperset(gid){
 function openAddExerciseModal(dest){
   fromWorkout=true;
   pickerDestination=dest||'workout';
-  pickerState={step:0,muscle:null,exDef:null,equipment:null,position:null,grip:null,isUni:false,modifier:null,modifierCustomMode:false,attachment:null,customValues:{},addingField:null,cablePosition:null,benchBack:null,benchSeat:null,showBenchSetup:false,usedLastConfig:false,searchQuery:''};
+  pickerState={step:0,muscle:null,exDef:null,equipment:null,position:null,grip:null,isUni:false,modifier:null,modifierCustomMode:false,attachment:null,customValues:{},addingField:null,cablePosition:null,benchBack:null,benchSeat:null,showBenchSetup:false,usedLastConfig:false,searchQuery:'',source:'all',addMode:null};
   renderPickerStep();
   openModal('modal-add-exercise');
 }
@@ -15151,6 +15215,145 @@ function pickerSelectExercise(muscle,ex){
   pickerState.step=2;
   renderPickerStep();
 }
+// ── ADD-EXERCISE PICKER: THREE POOLS (2026-12-05, user's request) ──
+// The Select Muscle screen now comes in three flavours, chosen by a switch under the title: ALL (the library, exactly as before), AUTO POOL (the exercises
+// in state.autoRoutinePool) and MY EXERCISES (every exercise saved in the app — state.exercises: anything set up through this picker, created with ＋ Custom,
+// or that came with the app). The pool/mine views look the same (muscle rows with counts, tap a muscle to open its list) but they list your ACTUAL exercises,
+// and tapping one adds that exact exercise to wherever the picker was opened for — no Configure step, because it is already configured.
+//  - "＋ Add to pool" / "＋ New exercise" switch the picker into an ADD MODE: browse + configure from the full library as usual, but the result goes into the
+//    pool / My exercises (not the workout or routine) and the picker lands back on that tab, ready to pick it. (A custom exercise made with ＋ Custom while on
+//    the Auto pool tab goes into the pool too.)
+//  - Opened FROM the pool editor (destination 'pool') there is no Auto pool tab — everything there already ends up in the pool.
+let pickerReturnCtx=null;
+function pickerUseCounts(){
+  const c={};
+  (state.history||[]).forEach(w=>(w.exercises||[]).forEach(e=>{if((e.sets||[]).some(x=>x&&x.done))c[e.exId]=(c[e.exId]||0)+1;}));
+  return c;
+}
+function getPickerSourceExercises(src){
+  const pool=new Set(state.autoRoutinePool||[]);
+  const counts=pickerUseCounts();
+  const list=src==='pool'?state.exercises.filter(e=>pool.has(e.id)):state.exercises.slice();
+  return list.sort((a,b)=>((counts[b.id]||0)-(counts[a.id]||0))||String(a.name).localeCompare(String(b.name))); // most-used first
+}
+function renderPickerSourceTabs(){
+  const el=document.getElementById('picker-source-tabs');if(!el)return;
+  const show=pickerState.step===0&&!pickerState.addMode;
+  el.style.display=show?'flex':'none';
+  if(!show){el.innerHTML='';return;}
+  const pool=new Set(state.autoRoutinePool||[]);
+  const tabs=[['all','All',null]];
+  if(pickerDestination!=='pool')tabs.push(['pool','Auto pool',state.exercises.filter(e=>pool.has(e.id)).length]);
+  tabs.push(['mine','My exercises',state.exercises.length]);
+  const cur=tabs.some(t=>t[0]===pickerState.source)?pickerState.source:'all';
+  el.innerHTML=tabs.map(t=>'<button type="button" class="sort-chip'+(cur===t[0]?' active':'')+'" onclick="setPickerSource(\''+t[0]+'\')">'+t[1]+(t[2]!=null?' <span style="opacity:.7">'+t[2]+'</span>':'')+'</button>').join('');
+}
+function setPickerSource(src){
+  pickerState.source=src;pickerState.muscle=null;pickerState.step=0;pickerState.searchQuery='';
+  const inp=document.getElementById('picker-search-input');if(inp)inp.value='';
+  renderPickerStep();
+}
+function renderPickerSourceStep(){ // steps 0 and 1 of the Auto pool / My exercises views
+  const src=pickerState.source,step=pickerState.step;
+  const titleEl=document.getElementById('picker-title'),list=document.getElementById('picker-list');
+  const all=getPickerSourceExercises(src),counts=pickerUseCounts(),pool=new Set(state.autoRoutinePool||[]);
+  const query=(pickerState.searchQuery||'').trim().toLowerCase();
+  const rowFor=(ex,dot)=>{
+    const n=counts[ex.id]||0;
+    const meta=[ex.machine||'',n?('Used '+n+'\u00d7'):'Not used yet',(src==='mine'&&pool.has(ex.id))?'In Auto pool':''].filter(Boolean).join(' \u00b7 ');
+    const div=document.createElement('div');div.className='ex-item';div.style.cursor='pointer';
+    div.innerHTML='<div style="display:flex;align-items:center;gap:10px;flex:1;min-width:0">'
+      +(dot?'<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:'+(MUSCLE_COLORS[ex.muscle]||'#aaa')+';flex-shrink:0"></span>':'')
+      +'<div style="min-width:0"><span class="bold" style="font-size:14px">'+escHtml(ex.name)+'</span><div class="small text3" style="margin-top:1px">'+escHtml(meta)+'</div></div></div>'
+      +'<span style="color:var(--accent);font-size:20px">\uff0b</span>';
+    div.onclick=()=>pickerPickExisting(ex.id);
+    return div;
+  };
+  const addRow=document.createElement('div');
+  addRow.style.cssText='padding:10px 16px';
+  addRow.innerHTML='<button type="button" class="btn btn-ghost btn-full" style="border-style:dashed;font-size:13px">'+(src==='pool'?'\uff0b Add to pool':'\uff0b New exercise')+'</button>';
+  addRow.querySelector('button').onclick=()=>startPickerAddMode(src==='pool'?'pool':'mine');
+  if(step===0&&query){
+    titleEl.textContent='Search Results';
+    const matches=all.filter(e=>String(e.name).toLowerCase().includes(query)||String(e.muscle||'').toLowerCase().includes(query));
+    if(!matches.length)list.innerHTML='<div class="small text2" style="text-align:center;padding:20px 0">Nothing in '+(src==='pool'?'your Auto pool':'My exercises')+' matches "'+escHtml(pickerState.searchQuery)+'".</div>';
+    else matches.forEach(ex=>list.appendChild(rowFor(ex,true)));
+  }else if(step===0){
+    titleEl.textContent='Select Muscle';
+    list.appendChild(addRow);
+    const byMuscle={};
+    all.forEach(e=>{const m=e.muscle||'Other';(byMuscle[m]=byMuscle[m]||[]).push(e);});
+    const order=Object.keys(EXERCISE_CATALOGUE).concat(Object.keys(byMuscle).filter(m=>!(m in EXERCISE_CATALOGUE)));
+    const muscles=order.filter(m=>byMuscle[m]);
+    if(!muscles.length){
+      const empty=document.createElement('div');
+      empty.className='small text2';empty.style.cssText='text-align:center;padding:14px 24px 20px;line-height:1.6';
+      empty.textContent=src==='pool'?'Nothing in your Auto Routine pool yet. Add exercises with the button above, or tick them in the pool editor.':'No exercises saved yet.';
+      list.appendChild(empty);
+    }
+    muscles.forEach(muscle=>{
+      const col=MUSCLE_COLORS[muscle]||'#aaa',n=byMuscle[muscle].length;
+      const div=document.createElement('div');div.className='ex-item';div.style.cursor='pointer';
+      div.innerHTML='<div style="display:flex;align-items:center;gap:10px;flex:1"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:'+col+';flex-shrink:0"></span><span class="bold" style="font-size:14px">'+escHtml(muscle)+'</span><span class="small text2">'+n+' exercise'+(n===1?'':'s')+'</span></div><span style="color:'+col+';font-size:20px">\u203a</span>';
+      div.onclick=()=>{pickerState.muscle=muscle;pickerState.step=1;renderPickerStep();};
+      list.appendChild(div);
+    });
+  }else{
+    titleEl.textContent='Select Exercise';
+    all.filter(e=>(e.muscle||'Other')===pickerState.muscle).forEach(ex=>list.appendChild(rowFor(ex,false)));
+  }
+}
+// Adds an exercise that already exists (it's in the Auto pool / My exercises lists) to wherever the picker was opened for — the same three outcomes
+// pickerAddExercise produces after it has resolved a freshly configured one.
+function pickerPickExisting(exId){
+  const ex=getExercise(exId);if(!ex)return;
+  if(pickerDestination==='routine'){
+    if(!editingRoutineExIds.includes(exId))editingRoutineExIds.push(exId);
+    closeModal('modal-add-exercise');
+    renderEditRoutineExList();
+  }else if(pickerDestination==='pool'){
+    if(!state.autoRoutinePool)state.autoRoutinePool=[];
+    if(!state.autoRoutinePool.includes(exId))state.autoRoutinePool.push(exId);
+    save();
+    closeModal('modal-add-exercise');
+    setTimeout(()=>{renderAutoRoutinePoolList();openModal('modal-auto-routine-pool');},300);
+  }else{
+    addExerciseToWorkout(exId);
+    closeModal('modal-add-exercise');
+  }
+}
+function startPickerAddMode(mode){ // 'pool' | 'mine'
+  pickerState.addMode=mode;pickerState.source='all';pickerState.muscle=null;pickerState.step=0;pickerState.searchQuery='';
+  const inp=document.getElementById('picker-search-input');if(inp)inp.value='';
+  renderPickerStep();
+}
+function leavePickerAddMode(){ // back to the tab the add started from
+  const mode=pickerState.addMode;
+  pickerState.addMode=null;pickerState.source=mode==='pool'?'pool':'mine';
+  pickerState.step=0;pickerState.muscle=null;pickerState.exDef=null;pickerState.searchQuery='';
+  const inp=document.getElementById('picker-search-input');if(inp)inp.value='';
+  resetPickerConfig(); // clears the half-configured movement and redraws
+}
+function cancelPickerAddMode(){leavePickerAddMode();}
+function pickerAddExerciseInAddMode(){
+  const mode=pickerState.addMode;
+  const before=state.exercises.length;
+  const resolved=resolveExercise(pickerState.muscle,pickerState.exDef.name,pickerState.equipment,pickerState.position,pickerState.grip,pickerState.isUni,pickerState.modifier,pickerState.attachment,pickerState.customValues,pickerSettings());
+  const isNew=state.exercises.length>before;
+  let addedToPool=false;
+  if(mode==='pool'){
+    if(!state.autoRoutinePool)state.autoRoutinePool=[];
+    if(!state.autoRoutinePool.includes(resolved.id)){state.autoRoutinePool.push(resolved.id);addedToPool=true;}
+    save();
+  }
+  leavePickerAddMode();
+  const redraw=()=>{if(document.getElementById('modal-add-exercise').classList.contains('open'))renderPickerStep();};
+  if(mode==='pool'&&addedToPool){
+    showUndoToast('Added '+resolved.name+' to your Auto Routine pool',()=>{state.autoRoutinePool=state.autoRoutinePool.filter(id=>id!==resolved.id);save();redraw();},{duration:5000});
+  }else if(mode==='mine'&&isNew){
+    showUndoToast('Saved '+resolved.name+' to My exercises',()=>{state.exercises=state.exercises.filter(e=>e.id!==resolved.id);save();redraw();},{duration:5000});
+  }
+}
 function renderPickerStep(){
   const step=pickerState.step;
   const titleEl=document.getElementById('picker-title');
@@ -15165,6 +15368,14 @@ function renderPickerStep(){
   const crumbs=[pickerState.muscle,pickerState.exDef&&pickerState.exDef.name].filter(Boolean);
   crumb.innerHTML=crumbs.map(c=>'<span>'+escHtml(c)+'</span>').join(' <span style="opacity:0.4">›</span> ');
   list.innerHTML='';
+  renderPickerSourceTabs();
+  if(pickerState.addMode&&step<=1){ // browsing the library TO ADD to the pool / My exercises rather than to the workout or routine
+    const banner=document.createElement('div');
+    banner.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 16px;background:var(--bg3)';
+    banner.innerHTML='<span class="small text2">'+(pickerState.addMode==='pool'?'Adding to your Auto Routine pool':'Saving to My exercises')+' \u2014 pick an exercise</span><span style="color:var(--accent);font-size:12px;font-weight:600;cursor:pointer;flex-shrink:0" onclick="cancelPickerAddMode()">Cancel</span>';
+    list.appendChild(banner);
+  }
+  if((pickerState.source==='pool'||pickerState.source==='mine')&&!pickerState.addMode&&step<=1){renderPickerSourceStep();return;}
   if(step===0){
     const query=(pickerState.searchQuery||'').trim().toLowerCase();
     if(query){
@@ -15208,7 +15419,7 @@ function renderPickerStep(){
     titleEl.textContent='Configure';
     addBar.style.display='block';
     const addBarBtn=document.getElementById('picker-add-bar-btn');
-    if(addBarBtn)addBarBtn.textContent=pickerDestination==='pool'?'＋ Add to Pool':pickerDestination==='routine'?'＋ Add to Routine':'＋ Add to Workout';
+    if(addBarBtn)addBarBtn.textContent=pickerState.addMode==='pool'?'＋ Add to Auto Pool':pickerState.addMode==='mine'?'＋ Save to My Exercises':pickerDestination==='pool'?'＋ Add to Pool':pickerDestination==='routine'?'＋ Add to Routine':'＋ Add to Workout';
     const ex=pickerState.exDef;
     const muscle=pickerState.muscle;
     const store=getCatFieldStore(muscle,ex.name);
@@ -15372,6 +15583,7 @@ function pickerUpdatePreview(){
 }
 function pickerAddExercise(){
   if(!pickerState.exDef)return;
+  if(pickerState.addMode){pickerAddExerciseInAddMode();return;}
   const resolved=resolveExercise(pickerState.muscle,pickerState.exDef.name,pickerState.equipment,pickerState.position,pickerState.grip,pickerState.isUni,pickerState.modifier,pickerState.attachment,pickerState.customValues,pickerSettings());
   if(pickerDestination==='routine'){
     if(!editingRoutineExIds.includes(resolved.id))editingRoutineExIds.push(resolved.id);
@@ -15560,6 +15772,7 @@ function toggleExerciseInjuredUI(exId){
 }
 function openNewExerciseModal(){openNewExerciseModalFromWorkout();}
 function openNewExerciseModalFromWorkout(){
+  pickerReturnCtx={source:(pickerState&&pickerState.source)||'all',addMode:(pickerState&&pickerState.addMode)||null}; // so saving it lands back on the right tab
   editingExId=null;fromWorkout=true;closeModal('modal-add-exercise');
   setTimeout(()=>{
     document.getElementById('new-ex-modal-title').textContent='New Exercise';
@@ -15589,7 +15802,19 @@ function saveNewExercise(){
     save();
     setTimeout(()=>{renderAutoRoutinePoolList();openModal('modal-auto-routine-pool');},300);
   }else if(fromWorkout){
-    setTimeout(()=>openAddExerciseModal(pickerDestination),300);
+    // 2026-12-05: a freshly made custom exercise now lives in My exercises, so the picker reopens there (it used to reopen on the library, where a custom exercise
+    // can't be found); made from "＋ Add to pool" it goes into the pool as well, and the picker reopens on the Auto pool tab.
+    const ret=pickerReturnCtx;pickerReturnCtx=null;
+    setTimeout(()=>{
+      openAddExerciseModal(pickerDestination);
+      let src='mine';
+      if(ret&&ret.addMode==='pool'){
+        if(!state.autoRoutinePool)state.autoRoutinePool=[];
+        if(!state.autoRoutinePool.includes(newId))state.autoRoutinePool.push(newId);
+        save();src='pool';
+      }
+      pickerState.source=src;renderPickerStep();
+    },300);
   }
   if(activeWorkout)renderActiveWorkout();
 }
@@ -16335,7 +16560,9 @@ function confirmFinishWorkout(){
     activeMesoContext=null;
     save();
   }
+  try{queuePoolOfferFromFinishedWorkout(anySetDone);}catch(e){console.error('pool offer queue failed:',e);} // must run before endWorkout() clears the session
   endWorkout();renderHistory();renderRoutinesList();maybeAutoSync();
+  setTimeout(maybeShowPoolOffer,900);
 }
 function cancelWorkout(){
   forgeConfirm('Discard Workout?','Everything you\'ve logged in this session will be lost. This cannot be undone.',()=>{
@@ -19283,6 +19510,7 @@ function escHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').
 // already exists by now. Nothing between the old position and here depends on these renders having happened first (only
 // static-element handler registrations, window/document listeners and the swipe-to-dismiss IIFE). Each render stays
 // individually try/catch-isolated so one failing render can never take down the others.
+mevBootReady=true; // from here on the alert engine may run
 [renderRoutinesList,renderExerciseDB,renderHistory,renderReview].forEach(fn=>{
   try{fn();}catch(e){console.error(fn.name+' failed during startup:',e);}
 });
@@ -19292,7 +19520,7 @@ function escHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').
 (function initMevAndNtfy(){
   try{
     document.addEventListener('visibilitychange',()=>{
-      try{if(!document.hidden){renderMevAlertBanner();queueNtfySync(3000);}}
+      try{if(!document.hidden){renderMevAlertBanner();queueNtfySync(3000);setTimeout(maybeShowPoolOffer,1500);}}
       catch(e){console.error('MEV visibility refresh failed:',e);}
     });
     setInterval(()=>{
@@ -19301,6 +19529,7 @@ function escHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').
     },10*60*1000);
     queueNtfySync(4000);
     try{renderHomeWidgetsList();}catch(e){console.error('home widgets list failed:',e);}
+    setTimeout(maybeShowPoolOffer,3500);
   }catch(e){console.error('initMevAndNtfy failed:',e);}
 })();
 </script>
