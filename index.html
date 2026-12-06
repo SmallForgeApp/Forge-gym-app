@@ -824,7 +824,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-05.1</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-06.1</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -1355,6 +1355,18 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
     <div class="modal-actions" id="history-edit-actions" style="display:none">
       <button class="btn btn-ghost flex-1" onclick="openHistoryDetail(historyEditWorkoutId)">Cancel</button>
       <button class="btn btn-primary flex-1" onclick="saveHistoryEdit()">Save changes</button>
+    </div>
+  </div>
+</div>
+<div class="modal-overlay" id="modal-save-history-routine">
+  <div class="modal"><div class="modal-handle"></div><div class="modal-title">Save as routine</div>
+    <div class="modal-body">
+      <div class="small text3" id="save-history-routine-meta" style="margin-bottom:10px"></div>
+      <div class="input-label">Routine Name</div><input id="save-history-routine-name" placeholder="e.g. Push Day"/>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost flex-1" onclick="closeModal('modal-save-history-routine')">Cancel</button>
+      <button class="btn btn-primary flex-1" onclick="saveHistoryAsRoutine()">Save routine</button>
     </div>
   </div>
 </div>
@@ -17352,6 +17364,10 @@ function openHistoryDetail(id){
       +(mp.repeatTotal!==1?' &middot; Pass '+mp.repeat+(mp.repeatTotal>0?' of '+mp.repeatTotal:''):'')+'</div>';
   }
   if(w.notes)html+='<div class="small" style="color:var(--accent2);margin-bottom:10px">📝 '+escHtml(w.notes)+'</div>';
+  html+='<div style="display:flex;gap:10px;margin:2px 0 6px">'
+    +'<button class="btn btn-primary" style="flex:1;padding:10px 8px;font-size:13px" onclick="rerunHistoryWorkout()">▶\uFE0E Run again</button>'
+    +'<button class="btn btn-ghost" style="flex:1;padding:10px 8px;font-size:13px" onclick="openSaveHistoryRoutine()">Save as routine</button>'
+    +'</div>';
   let allEff=[]; // canonical RIR-equivalent, so mixed RIR/RPE exercises still average meaningfully
   const trendTargets=[]; // {canvasId, exId} — drawn after innerHTML is actually in the DOM
   w.exercises.forEach((ex,exIdx)=>{
@@ -17389,6 +17405,94 @@ function openHistoryDetail(id){
   document.getElementById('history-edit-actions').style.display='none';
   document.getElementById('history-delete-btn').onclick=()=>{if(confirm('Delete this workout?')){state.history=(state.history||[]).filter(h=>h&&h.id!==id);invalidatePRCache();save();renderHistory();closeModal('modal-history-detail');}};
   openModal('modal-history-detail');
+}
+// RUN AGAIN / SAVE AS ROUTINE FROM HISTORY (2026-12-06, user's request: "pick a workout from history
+// and re run it or save it as a routine"). Both start from what the past workout really contained:
+// exercises that still exist and have at least one logged set, in logged order, with the superset
+// pairings it had. History doesn't store a rep range per exercise, so it comes from the workout's
+// source routine if that still has one, else any routine's — the same chain Auto Routine uses.
+function getHistoryWorkoutBlueprint(w){
+  const items=[];let skipped=0;
+  (w.exercises||[]).forEach(hx=>{
+    if(!(hx.sets||[]).some(s=>s.done))return; // seeded but never touched — not part of what was done
+    const ex=getExercise(hx.exId);
+    if(!ex){skipped++;return;}
+    items.push({hx,ex});
+  });
+  const groupSize={}; // a superset group only survives while 2+ kept exercises still share it
+  items.forEach(it=>{const g=it.hx.supersetGroup;if(g)groupSize[g]=(groupSize[g]||0)+1;});
+  const src=w.routineId?getRoutine(w.routineId):null;
+  items.forEach(it=>{
+    const g=it.hx.supersetGroup;
+    it.sg=(g&&groupSize[g]>1)?g:null;
+    it.repRange=(src&&resolveRepRangeForRoutine(src,it.ex.id))||findFallbackRepRange(it.ex.id,null)||null;
+  });
+  return{items,skipped};
+}
+// Starts a plain (no source routine, no mesocycle) workout with the same exercises and set rows.
+// Weights/reps are the normal progression targets from your latest history, not a copy of the old
+// numbers, so an old workout never drags you backwards; PREV still shows what you actually did.
+function rerunHistoryWorkout(){
+  const w=(state.history||[]).find(h=>h&&h.id===historyEditWorkoutId);if(!w)return;
+  if(activeWorkout){alert('Finish or pause your current workout before starting another.');return;}
+  const{items,skipped}=getHistoryWorkoutBlueprint(w);
+  activeMesoContext=null; // set BEFORE the targets below — getSetTarget reads it
+  pendingSorenessForSeeding={};
+  let exercises;
+  try{
+    exercises=items.map(({hx,ex,sg,repRange})=>{
+      const rr=repRange?{...repRange}:{min:8,max:12};
+      const useRIR=!!hx.useRIR;
+      if(isExerciseInjured(ex.id))return{exId:ex.id,sets:[],supersetGroup:sg,repRange:rr,useRIR,injured:true};
+      // Same rows the workout had (every set type it carried), minus Partials and "This Workout Only"
+      // extras — the two kinds routine seeding drops as well (see buildRoutineSeedPlan).
+      let sets=(hx.sets||[]).filter(s=>s.done&&s.type!=='partials'&&s.routineSet!==false).map(s=>{
+        const c={...s,done:false};delete c._rampExtra;return c;
+      });
+      if(!sets.length)sets=[newSet()];
+      sets=sets.map((s,si)=>{
+        if(s.type&&s.type!=='normal')return s;
+        const tgt=getSetTarget(ex.id,{repRange:rr},si,ex,null);
+        if(!tgt)return s;
+        const withPrev={...s,prevWeight:s.weight,prevReps:s.reps,prevRepsL:s.repsL,prevRepsR:s.repsR};
+        return ex.uni?{...withPrev,weight:tgt.weight,repsL:tgt.repsL,repsR:tgt.repsR}
+                     :{...withPrev,weight:tgt.weight,reps:tgt.reps};
+      }).map(s=>(s.type&&s.type!=='normal')?s:{...s,autoWeight:true,autoReps:true,autoRepsL:true,autoRepsR:true}); // warm-up/drop rows keep their own logged numbers (the render-time refresh only touches auto-flagged rows)
+      return{exId:ex.id,sets,supersetGroup:sg,repRange:rr,useRIR};
+    });
+  }finally{pendingSorenessForSeeding=null;}
+  if(!exercises.length){alert('None of this workout\'s exercises exist any more, so there is nothing to run again.');return;}
+  closeModal('modal-history-detail');
+  beginWorkout(w.name,exercises,null,exercises.map(e=>e.exId));
+  if(skipped)alert(skipped+' exercise'+(skipped!==1?'s':'')+' from that workout no longer exist'+(skipped===1?'s':'')+' and '+(skipped===1?'was':'were')+' left out.');
+}
+function openSaveHistoryRoutine(){
+  const w=(state.history||[]).find(h=>h&&h.id===historyEditWorkoutId);if(!w)return;
+  const{items}=getHistoryWorkoutBlueprint(w);
+  if(!items.length){alert('None of this workout\'s exercises exist any more, so there is nothing to save.');return;}
+  const base=w.name||'Workout';
+  const taken=state.routines.some(r=>(r.name||'').trim().toLowerCase()===base.trim().toLowerCase());
+  document.getElementById('save-history-routine-name').value=taken?base+' (2)':base;
+  document.getElementById('save-history-routine-meta').textContent=items.length+' exercise'+(items.length!==1?'s':'')+', in the order you did them'+(items.some(it=>it.sg)?', supersets kept':'')+'. Set counts follow your latest session of each exercise.';
+  openModal('modal-save-history-routine');
+}
+function saveHistoryAsRoutine(){
+  const w=(state.history||[]).find(h=>h&&h.id===historyEditWorkoutId);if(!w)return;
+  const name=document.getElementById('save-history-routine-name').value.trim();if(!name)return;
+  const{items,skipped}=getHistoryWorkoutBlueprint(w);if(!items.length)return;
+  const repRanges={},rirModes={};
+  items.forEach(it=>{
+    if(it.repRange&&it.repRange.max)repRanges[it.ex.id]={...it.repRange};
+    if(it.hx.useRIR)rirModes[it.ex.id]=true;
+  });
+  const routine={id:uid(),name,desc:'',exerciseIds:items.map(it=>it.ex.id),supersetGroups:items.map(it=>it.sg),repRanges,rirModes};
+  state.routines.push(routine);
+  save();renderRoutinesList();
+  closeModal('modal-save-history-routine');closeModal('modal-history-detail');
+  const idxOf=()=>state.routines.findIndex(r=>r.id===routine.id);
+  showUndoToast('Saved "'+name+'" as a routine'+(skipped?' — '+skipped+' deleted exercise'+(skipped!==1?'s':'')+' skipped':''),
+    ()=>{const i=idxOf();if(i>-1){state.routines.splice(i,1);save();renderRoutinesList();}},
+    {extraLabel:'Open',extraFn:()=>{const i=idxOf();if(i>-1)openRoutineDetail(i);},duration:6000});
 }
 // EDIT PAST WORKOUT (2026-09-27, user's explicit request — motivated by a past incorrect PB with no
 // way to go back and fix it; expanded same day to cover every set field after an initial pass that
