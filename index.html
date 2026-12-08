@@ -824,7 +824,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-06.2</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-08.1</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -10527,7 +10527,7 @@ const PEF_FIELDS=[
    max:3,optLabels:['Easy','Pretty Good','Pushed My Limits','Too Much']},
   {field:'jointPain',label:'Joint / Acute Pain',legend:'0 No pain \u00b7 1 Mild ache \u00b7 2 Sharp pain'}
 ];
-let pefDraft={},pefPanelOpenIdxs=new Set(),pefFoldAfter=new Set(); // pefFoldAfter: exercises ticked finished that fold once their feedback is saved
+let pefDraft={},pefPanelOpenIdxs=new Set();
 // SUPERSET FEEDBACK-SURVEY FIX (2026-08-17) — see finishSetSlot/savePEFeedback below. Holds the
 // scroll/focus target for a superset's next exercise while a just-completed exercise's feedback
 // survey is still waiting to be answered, so the jump can happen once the survey is actually
@@ -10560,7 +10560,7 @@ function hideExerciseFeedbackIfIncomplete(exIdx){
   if(!ex)return;
   const stillComplete=ex.sets.length&&ex.sets.every(s=>s.done&&(!s.myoBursts||s.myoBursts.every(b=>b.done)));
   if(stillComplete)return;
-  pefPanelOpenIdxs.delete(exIdx);pefFoldAfter.delete(exIdx);
+  pefPanelOpenIdxs.delete(exIdx);
   const panel=document.getElementById('pef-panel-'+exIdx);
   if(panel)panel.style.display='none';
   // A survey that's no longer showing has nothing left to defer the jump until — drop it rather
@@ -10619,7 +10619,6 @@ function savePEFeedback(exIdx){
       if(nextRow){nextRow.scrollIntoView({behavior:'smooth',block:'center'});const inp=nextRow.querySelector('.set-input');if(inp)inp.focus();}
     },300);
   }
-  if(pefFoldAfter.has(exIdx)){pefFoldAfter.delete(exIdx);ex.finished={sets:ex.sets.length};renderActiveWorkout();} // ticked finished first — fold now it's answered
 }
 function updatePEFSummary(exIdx){
   const ex=activeWorkout&&activeWorkout.exercises[exIdx];
@@ -13385,9 +13384,7 @@ function getAutoRoutinePoolTabExercises(tab){
     return(state.exercises||[]).map(ex=>({ex,days:getDaysSinceExerciseTrained(ex.id)}))
       .filter(x=>x.days!=null).sort((a,b)=>a.days-b.days).slice(0,30).map(x=>x.ex);
   }
-  // 2026-12-06 (user: "All exercises includes exercises I have never used... I just wanted exercises I have used"): only exercises with a done set in history.
-  const used=pickerUseCounts();
-  return(state.exercises||[]).filter(ex=>used[ex.id]);
+  return state.exercises||[];
 }
 // Bulk-add/remove everything currently shown on this tab — the direct answer to "instead of
 // picking them all from scratch": one tap to pull in every exercise already in your routines, or
@@ -13417,7 +13414,7 @@ function renderAutoRoutinePoolList(){
   const el=document.getElementById('auto-routine-pool-list');if(!el)return;
   const tabsEl=document.getElementById('auto-routine-pool-tabs');
   if(tabsEl){
-    const tabs=[['selected','Selected'],['all','All Used'],['routines','In Routines'],['recent','Recently Used']];
+    const tabs=[['selected','Selected'],['all','All'],['routines','In Routines'],['recent','Recently Used']];
     tabsEl.innerHTML=tabs.map(([key,label])=>
       '<button class="btn '+(autoRoutinePoolTab===key?'btn-primary':'btn-ghost')+' btn-sm" onclick="switchAutoRoutinePoolTab(\''+key+'\')" style="flex:1">'+label+'</button>'
     ).join('');
@@ -14078,15 +14075,7 @@ function buildExerciseCard(exIdx){
   const exData=getExercise(ex.exId)||{name:'Unknown',muscle:'',machine:'',secondary:'',note:'',bw:'no'};
   const wrap=document.createElement('div');wrap.className='exercise-card anim';wrap.id='ex-card-'+exIdx;wrap.setAttribute('data-ex-idx',exIdx);
   if(ex.finished&&(ex.sets||[]).length>(ex.finished.sets||0))delete ex.finished; // sets were added after it was finished (Extend session etc.): reopen so they aren't hidden
-  if(ex.finished){
-    const doneN=(ex.sets||[]).filter(x=>x&&x.done).length,totalN=(ex.sets||[]).length;
-    wrap.classList.add('ex-finished');
-    wrap.innerHTML='<div class="exercise-header" style="align-items:center;cursor:pointer" onclick="toggleExerciseFinished('+exIdx+')">'
-      +'<div style="display:flex;align-items:center;gap:10px;min-width:0"><span class="ex-fin-tick">\u2713</span>'
-      +'<div style="min-width:0"><div class="exercise-name" style="color:var(--text2)">'+escHtml(exData.name)+'</div>'
-      +'<div class="exercise-meta">'+doneN+' of '+totalN+' set'+(totalN===1?'':'s')+' done \u00b7 tap to reopen</div></div></div></div>';
-    return wrap;
-  }
+  if(ex.finished)wrap.classList.add('ex-finished'); // stays fully showing: green border + green tick, no fold
   const metaParts=[exData.muscle,exData.secondary,exData.machine].filter(Boolean);
   if(ex.repRange&&ex.repRange.max)metaParts.push('Target '+ex.repRange.min+'\u2013'+ex.repRange.max+' reps');
   const noteHtml=exData.note?'<div class="note-row"><span class="note-icon">📌</span><span class="note-text">'+escHtml(exData.note)+'</span></div>':'';
@@ -14106,7 +14095,7 @@ function buildExerciseCard(exIdx){
   wrap.innerHTML='<div class="exercise-header">'
     +'<div><div class="exercise-name" style="cursor:pointer;color:var(--accent)" onclick="openProgressModal(\''+ex.exId+'\')">'+escHtml(exData.name)+' \u203a</div><div class="exercise-meta">'+escHtml(metaParts.join(' · '))+'</div></div>'
     +'<div style="display:flex;gap:4px">'
-    +'<button class="btn btn-ghost btn-sm" onclick="toggleExerciseFinished('+exIdx+')" title="Mark this exercise finished" style="font-weight:700;'+((ex.sets||[]).length&&(ex.sets||[]).every(x=>x&&x.done)?'color:var(--green);border-color:var(--green)':'')+'">\u2713</button>'
+    +'<button class="btn btn-ghost btn-sm" onclick="toggleExerciseFinished('+exIdx+')" title="Mark this exercise finished" style="font-weight:700;'+(ex.finished||((ex.sets||[]).length&&(ex.sets||[]).every(x=>x&&x.done))?'color:var(--green);border-color:var(--green);background:rgba(34,197,94,0.15)':'')+'">\u2713</button>'
     +'<button class="btn btn-ghost btn-sm" onclick="openNoteModal(\''+ex.exId+'\')">📌</button>'
     +'<button class="btn btn-ghost btn-sm" onclick="openSwitchExerciseModal('+exIdx+')" title="Switch Exercise">🔁</button>'
     +'<button class="btn btn-danger btn-sm" onclick="removeExercise('+exIdx+')">✕</button></div></div>'
@@ -14668,18 +14657,17 @@ function toggleExerciseFinished(exIdx){
   const ex=activeWorkout.exercises[exIdx];if(!ex)return;
   if(ex.finished){delete ex.finished;renderActiveWorkout();return;}
   if(!(ex.sets||[]).length)return;
-  // 2026-12-06 (user: ticking an exercise didn't pull up the feedback section): the tick now opens "How did that feel?" first and folds the card once it's
-  // saved. Skipped when feedback is already given or its panel is already open (a second tick folds it as before), or when no set was done.
-  if(!ex.feedback&&!pefPanelOpenIdxs.has(exIdx)&&ex.sets.some(x=>x&&x.done)){
-    pefFoldAfter.add(exIdx);
+  ex.finished={sets:ex.sets.length};
+  // 2026-12-06 (user: ticking an exercise should pull up the feedback section) + 2026-12-08 (user: the tick must not make the exercise vanish from the workout — it no
+  // longer folds to one line): the card stays fully showing with a green tick, and "How did that feel?" opens under it unless feedback is already given/being
+  // filled in, or nothing was done.
+  const askFeedback=!ex.feedback&&!pefPanelOpenIdxs.has(exIdx)&&ex.sets.some(x=>x&&x.done);
+  renderActiveWorkout();
+  if(askFeedback){
     openExerciseFeedback(exIdx);
     const pn=document.getElementById('pef-panel-'+exIdx);
     if(pn)setTimeout(()=>pn.scrollIntoView({behavior:'smooth',block:'center'}),60);
-    return;
   }
-  pefFoldAfter.delete(exIdx);
-  ex.finished={sets:ex.sets.length};
-  renderActiveWorkout();
 }
 function addSet(exIdx,toRoutine=true){
   const ex=activeWorkout.exercises[exIdx];
@@ -15259,7 +15247,7 @@ function pickerUseCounts(){
 function getPickerSourceExercises(src){
   const pool=new Set(state.autoRoutinePool||[]);
   const counts=pickerUseCounts();
-  const list=src==='pool'?state.exercises.filter(e=>pool.has(e.id)):state.exercises.slice();
+  const list=src==='pool'?state.exercises.filter(e=>pool.has(e.id)):state.exercises.filter(e=>counts[e.id]||e.savedToMine); // 2026-12-08 (user: My exercises listed exercises never used): used ones, plus ones saved here on purpose (＋ New exercise / ＋ Custom set savedToMine) so they don't vanish before first use
   return list.sort((a,b)=>((counts[b.id]||0)-(counts[a.id]||0))||String(a.name).localeCompare(String(b.name))); // most-used first
 }
 function renderPickerSourceTabs(){
@@ -15270,7 +15258,7 @@ function renderPickerSourceTabs(){
   const pool=new Set(state.autoRoutinePool||[]);
   const tabs=[['all','All',null]];
   if(pickerDestination!=='pool')tabs.push(['pool','Auto pool',state.exercises.filter(e=>pool.has(e.id)).length]);
-  tabs.push(['mine','My exercises',state.exercises.length]);
+  tabs.push(['mine','My exercises',getPickerSourceExercises('mine').length]);
   const cur=tabs.some(t=>t[0]===pickerState.source)?pickerState.source:'all';
   el.innerHTML=tabs.map(t=>'<button type="button" class="sort-chip'+(cur===t[0]?' active':'')+'" onclick="setPickerSource(\''+t[0]+'\')">'+t[1]+(t[2]!=null?' <span style="opacity:.7">'+t[2]+'</span>':'')+'</button>').join('');
 }
@@ -15366,6 +15354,7 @@ function pickerAddExerciseInAddMode(){
   const before=state.exercises.length;
   const resolved=resolveExercise(pickerState.muscle,pickerState.exDef.name,pickerState.equipment,pickerState.position,pickerState.grip,pickerState.isUni,pickerState.modifier,pickerState.attachment,pickerState.customValues,pickerSettings());
   const isNew=state.exercises.length>before;
+  if(mode==='mine'&&resolved&&!resolved.savedToMine){resolved.savedToMine=true;save();}
   let addedToPool=false;
   if(mode==='pool'){
     if(!state.autoRoutinePool)state.autoRoutinePool=[];
@@ -15817,7 +15806,7 @@ function saveNewExercise(){
   const data={name,baseName,muscle:document.getElementById('new-ex-muscle').value,secondary:document.getElementById('new-ex-secondary').value.trim(),secondaryFractions:parseSecondaryFractionsInput(document.getElementById('new-ex-secondary-fractions').value),machine:document.getElementById('new-ex-machine').value,bw:document.getElementById('new-ex-bw').value,note:document.getElementById('new-ex-note').value.trim(),modifier,uni};
   let newId=editingExId;
   if(editingExId){const ex=getExercise(editingExId);if(ex)Object.assign(ex,data);}
-  else{newId=uid();state.exercises.push({id:newId,generated:false,...data});}
+  else{newId=uid();state.exercises.push({id:newId,generated:false,savedToMine:true,...data});}
   save();renderExerciseDB();closeModal('modal-new-exercise');
   if(fromWorkout&&pickerDestination==='pool'){
     // Pool has no picker step to re-select a just-created custom exercise from (the picker's
