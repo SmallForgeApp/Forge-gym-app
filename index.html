@@ -824,7 +824,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-06.1</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-06.2</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -10527,7 +10527,7 @@ const PEF_FIELDS=[
    max:3,optLabels:['Easy','Pretty Good','Pushed My Limits','Too Much']},
   {field:'jointPain',label:'Joint / Acute Pain',legend:'0 No pain \u00b7 1 Mild ache \u00b7 2 Sharp pain'}
 ];
-let pefDraft={},pefPanelOpenIdxs=new Set();
+let pefDraft={},pefPanelOpenIdxs=new Set(),pefFoldAfter=new Set(); // pefFoldAfter: exercises ticked finished that fold once their feedback is saved
 // SUPERSET FEEDBACK-SURVEY FIX (2026-08-17) — see finishSetSlot/savePEFeedback below. Holds the
 // scroll/focus target for a superset's next exercise while a just-completed exercise's feedback
 // survey is still waiting to be answered, so the jump can happen once the survey is actually
@@ -10560,7 +10560,7 @@ function hideExerciseFeedbackIfIncomplete(exIdx){
   if(!ex)return;
   const stillComplete=ex.sets.length&&ex.sets.every(s=>s.done&&(!s.myoBursts||s.myoBursts.every(b=>b.done)));
   if(stillComplete)return;
-  pefPanelOpenIdxs.delete(exIdx);
+  pefPanelOpenIdxs.delete(exIdx);pefFoldAfter.delete(exIdx);
   const panel=document.getElementById('pef-panel-'+exIdx);
   if(panel)panel.style.display='none';
   // A survey that's no longer showing has nothing left to defer the jump until — drop it rather
@@ -10619,6 +10619,7 @@ function savePEFeedback(exIdx){
       if(nextRow){nextRow.scrollIntoView({behavior:'smooth',block:'center'});const inp=nextRow.querySelector('.set-input');if(inp)inp.focus();}
     },300);
   }
+  if(pefFoldAfter.has(exIdx)){pefFoldAfter.delete(exIdx);ex.finished={sets:ex.sets.length};renderActiveWorkout();} // ticked finished first — fold now it's answered
 }
 function updatePEFSummary(exIdx){
   const ex=activeWorkout&&activeWorkout.exercises[exIdx];
@@ -13384,7 +13385,9 @@ function getAutoRoutinePoolTabExercises(tab){
     return(state.exercises||[]).map(ex=>({ex,days:getDaysSinceExerciseTrained(ex.id)}))
       .filter(x=>x.days!=null).sort((a,b)=>a.days-b.days).slice(0,30).map(x=>x.ex);
   }
-  return state.exercises||[];
+  // 2026-12-06 (user: "All exercises includes exercises I have never used... I just wanted exercises I have used"): only exercises with a done set in history.
+  const used=pickerUseCounts();
+  return(state.exercises||[]).filter(ex=>used[ex.id]);
 }
 // Bulk-add/remove everything currently shown on this tab — the direct answer to "instead of
 // picking them all from scratch": one tap to pull in every exercise already in your routines, or
@@ -13414,7 +13417,7 @@ function renderAutoRoutinePoolList(){
   const el=document.getElementById('auto-routine-pool-list');if(!el)return;
   const tabsEl=document.getElementById('auto-routine-pool-tabs');
   if(tabsEl){
-    const tabs=[['selected','Selected'],['all','All'],['routines','In Routines'],['recent','Recently Used']];
+    const tabs=[['selected','Selected'],['all','All Used'],['routines','In Routines'],['recent','Recently Used']];
     tabsEl.innerHTML=tabs.map(([key,label])=>
       '<button class="btn '+(autoRoutinePoolTab===key?'btn-primary':'btn-ghost')+' btn-sm" onclick="switchAutoRoutinePoolTab(\''+key+'\')" style="flex:1">'+label+'</button>'
     ).join('');
@@ -14663,8 +14666,19 @@ function setPoolAskNew(on){state.poolAskNewExercises=!!on;save();}
 function toggleExerciseFinished(exIdx){
   if(!activeWorkout)return;
   const ex=activeWorkout.exercises[exIdx];if(!ex)return;
-  if(ex.finished)delete ex.finished;
-  else if((ex.sets||[]).length)ex.finished={sets:ex.sets.length};
+  if(ex.finished){delete ex.finished;renderActiveWorkout();return;}
+  if(!(ex.sets||[]).length)return;
+  // 2026-12-06 (user: ticking an exercise didn't pull up the feedback section): the tick now opens "How did that feel?" first and folds the card once it's
+  // saved. Skipped when feedback is already given or its panel is already open (a second tick folds it as before), or when no set was done.
+  if(!ex.feedback&&!pefPanelOpenIdxs.has(exIdx)&&ex.sets.some(x=>x&&x.done)){
+    pefFoldAfter.add(exIdx);
+    openExerciseFeedback(exIdx);
+    const pn=document.getElementById('pef-panel-'+exIdx);
+    if(pn)setTimeout(()=>pn.scrollIntoView({behavior:'smooth',block:'center'}),60);
+    return;
+  }
+  pefFoldAfter.delete(exIdx);
+  ex.finished={sets:ex.sets.length};
   renderActiveWorkout();
 }
 function addSet(exIdx,toRoutine=true){
