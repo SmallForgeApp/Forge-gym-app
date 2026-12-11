@@ -489,6 +489,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
     <div class="home-sec" id="home-sec-meso" data-home-key="meso">
       <div id="active-meso-hero"></div>
     </div>
+    <div class="home-sec" id="home-sec-pinned" data-home-key="pinned"><div id="home-pinned-routines"></div></div>
     <div class="home-sec" id="home-sec-startEmpty" data-home-key="startEmpty" style="padding:6px 16px;">
       <button class="btn btn-ghost btn-full" onclick="startEmptyWorkout()" style="border-style:dashed;font-size:13px;border-radius:var(--radius);">⚡ Start Empty Workout</button>
     </div>
@@ -824,7 +825,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-11.2</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-11.3</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -1952,7 +1953,7 @@ let mevStripOpen=false; // the MEV strip shows one line until tapped; not saved 
 let mevBootReady=false; // set just before the startup renders. Until then the alert engine would reach consts declared further down the script, so the early boot-time Home draw skips the strip/markers (the startup render draws them)
 // HOME WIDGET ORDER (2026-12-02) — every widget on Home is now its own draggable section. This is the default top-to-bottom order; a saved layout that
 // predates a widget is topped up by getHomeOrder() so nothing jumps. Declared this early for the same boot-chain reason as the consts above (load() reads it).
-const HOME_DEFAULT_ORDER=['meso','autoRoutine','physio','startEmpty','consistency']; // 2026-12-04: the MEV card is now a strip inside 'consistency', so a saved 'mev' key is simply ignored
+const HOME_DEFAULT_ORDER=['meso','pinned','autoRoutine','physio','startEmpty','consistency']; // 2026-12-04: the MEV card is now a strip inside 'consistency', so a saved 'mev' key is simply ignored
 // 2026-12-03: Weekly Consistency ('chart') and Muscle Consistency ('muscles') became one widget with a Muscles | Sessions switch. A saved layout that
 // still carries either old key keeps the merged widget at the place the FIRST of them held (getHomeOrder maps and de-duplicates).
 const HOME_KEY_ALIASES={chart:'consistency',muscles:'consistency'};
@@ -5605,7 +5606,7 @@ function toggleMesoExList(id){
 }
 
 
-const HOME_SECTION_LABELS={meso:'Active cycle',autoRoutine:'Auto Routine button',physio:'Physio & Stretching button',startEmpty:'Start Empty Workout button',consistency:'Consistency (Muscles / Sessions, with the MEV strip)'};
+const HOME_SECTION_LABELS={meso:'Active cycle',pinned:'Pinned routines (one-tap start)',autoRoutine:'Auto Routine button',physio:'Physio & Stretching button',startEmpty:'Start Empty Workout button',consistency:'Consistency (Muscles / Sessions, with the MEV strip)'};
 // 2026-12-02 (user: "I can't slide / change position of all the widgets on the home screen"): only meso / startEmpty / chart carried a drag key, so the
 // Auto Routine and Physio buttons (and the Muscle Consistency card, which lived inside the Weekly Consistency section) could neither be picked up nor
 // dropped onto. Every widget now has a key. The saved order is read through here: unknown keys are dropped, and any widget the saved layout doesn't
@@ -5705,6 +5706,7 @@ function applyHomeConsistencyTab(){
 }
 function renderHomeScreen(){
   applyHomeLayout();
+  try{renderPinnedRoutines();}catch(e){console.error('pinned routines render failed:',e);}
   initHomeDragSort();
   renderPausedWorkoutBanner();
   renderGoogleSyncBanner();
@@ -5714,6 +5716,21 @@ function renderHomeScreen(){
   try{renderMevAlertBanner();}catch(e){console.error('MEV alert banner render failed:',e);}
   try{applyHomeConsistencyTab();}catch(e){console.error('consistency switch failed:',e);}
 }
+// PINNED ROUTINES (2026-12-11, user: "Option to have a routine / routines pinned to home screen so it's a one button start"): r.pinned shows the routine as a button
+// in its own Home widget (Settings -> Home Widgets can move/hide it). The button goes through beginRoutineWithSorenessCheck, the same entry as Start Workout.
+function renderPinnedRoutines(){
+  const box=document.getElementById('home-pinned-routines');if(!box)return;
+  const pinned=(state.routines||[]).filter(r=>r&&r.pinned);
+  box.style.padding=pinned.length?'6px 16px 0':'0';
+  box.innerHTML=pinned.map(r=>{
+    const n=(r.exerciseIds||[]).length,col=getRoutineColor(r);
+    return '<button type="button" class="btn btn-ghost btn-full" onclick="startPinnedRoutine(\''+r.id+'\')" style="display:flex;align-items:center;gap:10px;justify-content:flex-start;margin-bottom:8px;font-size:13px;border-radius:var(--radius);border-color:'+col+'">'
+      +'<span style="color:'+col+'">▶\uFE0E</span><span style="flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+escHtml(r.name)+'</span>'
+      +'<span class="small text3" style="white-space:nowrap">'+n+' exercise'+(n!==1?'s':'')+'</span></button>';
+  }).join('');
+}
+function startPinnedRoutine(id){const i=state.routines.findIndex(r=>r.id===id);if(i>=0)beginRoutineWithSorenessCheck(i);}
+function toggleRoutinePin(i){const r=state.routines[i];if(!r)return;r.pinned=!r.pinned;save();renderRoutinesList();}
 function renderRoutinesList(){
   renderHomeScreen();
   const list=document.getElementById('routines-list');
@@ -5735,13 +5752,14 @@ function renderRoutinesList(){
       +getCategoryIconSVG(rmuscat,16,rcol)
       +'</div>'
       +'<div style="flex:1;min-width:0;padding:6px 0;cursor:pointer" onclick="handleCardClick(event,'+i+')">'
-      +'<div class="tight-name">'+escHtml(r.name)+'</div>'
+      +'<div class="tight-name">'+escHtml(r.name)+(r.pinned?' <span style="color:var(--accent)">★</span>':'')+'</div>'
       +'<div class="tight-meta">'+n+' exercise'+(n!==1?'s':'')+(r.desc?' &middot; '+escHtml(r.desc):'')+'</div>'
       +'</div>'
       +'<button class="tight-dots" onclick="toggleDropdown(event,'+i+')">'+uiIcon('dots',16,'currentColor')+'</button>'
       +'<div class="r-dropdown" id="rdrop-'+i+'">'
       +'<div class="r-dropdown-item" onclick="openRoutineDetail('+i+');closeAllDropdowns()">'+uiIcon('eye',15,'currentColor')+' View</div>'
       +'<div class="r-dropdown-item" onclick="beginRoutineWithSorenessCheck('+i+');closeAllDropdowns()">'+uiIcon('play',15,'currentColor')+' Start Workout</div>'
+      +'<div class="r-dropdown-item" onclick="toggleRoutinePin('+i+');closeAllDropdowns()">'+(r.pinned?'★ Unpin from Home':'☆ Pin to Home')+'</div>'
       +'<div class="r-dropdown-item" onclick="openEditRoutineModal_fromList('+i+');closeAllDropdowns()">'+uiIcon('pencil',15,'currentColor')+' Edit</div>'
       +'<div class="r-dropdown-item" onclick="duplicateRoutine('+i+');closeAllDropdowns()">'+uiIcon('copy',15,'currentColor')+' Duplicate</div>'
       +'<div class="r-dropdown-item" onclick="exportRoutine('+i+');closeAllDropdowns()">'+uiIcon('download',15,'currentColor')+' Export</div>'
@@ -9042,6 +9060,7 @@ function openEditRoutineModal_fromList(i){viewingRoutineIdx=i;openEditRoutineMod
 function duplicateRoutine(i){
   const r=state.routines[i];
   const copy={...r,id:uid(),name:r.name+' (Copy)',exerciseIds:[...(r.exerciseIds||[])],supersetGroups:[...(r.supersetGroups||[])],repRanges:{...(r.repRanges||{})},rirModes:{...(r.rirModes||{})}};
+  delete copy.pinned; // a duplicate doesn't inherit the Home pin
   state.routines.splice(i+1,0,copy);save();renderRoutinesList();
 }
 
@@ -14174,9 +14193,9 @@ function renderSets(exIdx){
     // live-anchor target can still legitimately refresh its own earlier guess, while a value the
     // user actually typed is never touched.
     if(target&&!set.done){
-      if(!isUni&&!isBW&&(!set.weight||set.autoWeight)&&target.weight!=null){set.weight=target.weight;set.autoWeight=true;}
+      if(!isUni&&!isBW&&((!set.weight&&!set.zeroWeight)||set.autoWeight)&&target.weight!=null){set.weight=target.weight;set.autoWeight=true;set.zeroWeight=(target.weight===0);}
       if(!isUni&&(!set.reps||set.autoReps)&&target.reps!=null){set.reps=target.reps;set.autoReps=true;}
-      if(isUni&&!isBW&&(!set.weight||set.autoWeight)&&target.weight!=null){set.weight=target.weight;set.autoWeight=true;}
+      if(isUni&&!isBW&&((!set.weight&&!set.zeroWeight)||set.autoWeight)&&target.weight!=null){set.weight=target.weight;set.autoWeight=true;set.zeroWeight=(target.weight===0);}
       if(isUni&&(!set.repsL||set.autoRepsL)&&target.repsL!=null){set.repsL=target.repsL;set.autoRepsL=true;}
       if(isUni&&(!set.repsR||set.autoRepsR)&&target.repsR!=null){set.repsR=target.repsR;set.autoRepsR=true;}
     }
@@ -14190,7 +14209,7 @@ function renderSets(exIdx){
         :((set.prevRepsL||set.prevRepsR)?(isBW?(set.prevRepsL||0)+'/'+(set.prevRepsR||0)+'r':(set.prevWeight||0)+'kg\n'+(set.prevRepsL||0)+'/'+(set.prevRepsR||0)+'r'):'—'))
       :(ps?(isBW?ps.reps+'r':(ps.weight||0)+'kg\n'+(ps.reps||0)+'r')
         :(set.prevWeight||set.prevReps?(isBW?(set.prevReps||0)+'r':(set.prevWeight||0)+'kg\n'+(set.prevReps||0)+'r'):'—'));
-    const weightCellHtml=isBW?'':'<td><input class="set-input'+(isPR?' pr-input':'')+'" type="number" inputmode="decimal" value="'+(set.weight||'')+'" placeholder="'+(phWeight||'—')+'" onchange="updateSet('+exIdx+','+setIdx+',\'weight\',this.value,this)" onfocus="this.select()"/></td>';
+    const weightCellHtml=isBW?'':'<td><input class="set-input'+(isPR?' pr-input':'')+'" type="number" inputmode="decimal" value="'+(set.weight||(set.zeroWeight?'0':''))+'" placeholder="'+(phWeight||(phWeight===0?'0':'—'))+'" onchange="updateSet('+exIdx+','+setIdx+',\'weight\',this.value,this)" onfocus="this.select()"/></td>';
     const repsCellHtml=isUni?
       ('<td><input class="set-input'+(isPR?' pr-input':'')+'" type="number" inputmode="numeric" value="'+(set.repsL||'')+'" placeholder="'+(phRepsL||'—')+'" onchange="updateSet('+exIdx+','+setIdx+',\'repsL\',this.value,this)" onfocus="this.select()" style="width:38px"/></td>'
       +'<td><input class="set-input'+(isPR?' pr-input':'')+'" type="number" inputmode="numeric" value="'+(set.repsR||'')+'" placeholder="'+(phRepsR||'—')+'" onchange="updateSet('+exIdx+','+setIdx+',\'repsR\',this.value,this)" onfocus="this.select()" style="width:38px"/></td>')
@@ -14320,7 +14339,7 @@ function updateSet(exIdx,setIdx,field,value,inputEl){
   set[field]=v;
   // This field is now genuinely user-entered, not just an app guess — never let a later
   // live-anchor refresh (see renderSets) touch it again, whatever it started out as.
-  if(field==='weight')set.autoWeight=false;
+  if(field==='weight'){set.autoWeight=false;set.zeroWeight=(v===0&&String(value).trim()!=='');} // an explicit 0 (e.g. a weighted pull-up with nothing added) is a value, not 'blank'
   if(field==='reps')set.autoReps=false;
   if(field==='repsL')set.autoRepsL=false;
   if(field==='repsR')set.autoRepsR=false;
@@ -14398,15 +14417,15 @@ function finishSetSlot(exIdx,setIdx,opts){
     else if(isCompound)restSecs=isAutoSession?120:150;
     let fireTimer=true;
     if(ex.supersetGroup!=null){
-      if(isAutoSession){
-        // groupIdxs/myPos: the same rotation position computed above, at the top of this function.
-        // myPos is the LAST position once every exercise in the group has taken its turn for this
-        // round, so that is the only moment a rest timer should start \u2014 finishing any earlier
-        // exercise in the rotation moves straight to the next one, no rest in between.
-        fireTimer=groupIdxs&&myPos===groupIdxs.length-1;
-      }else{
-        restSecs=Math.min(restSecs,60);
-      }
+      // 2026-12-11 (user: "No rest between supersets only between a round of supersets"): in EVERY workout, not just Auto Routine, the rest timer starts only once the
+      // round is complete — no other exercise in the group still has an unfinished set in this same slot — so ticking A then B rests once, after B. A partner marked
+      // finished early doesn't hold it back. The end-of-round rest is the exercise's normal one (the old 60s cap existed because it fired after every set).
+      const roundOpen=!!groupIdxs&&groupIdxs.some(gi=>{
+        if(gi===exIdx)return false;
+        const pe=activeWorkout.exercises[gi];if(!pe||pe.finished)return false;
+        const ps=pe.sets[setIdx];return !!(ps&&!ps.done);
+      });
+      fireTimer=!roundOpen;
     }
     if(fireTimer)startRestTimer(restSecs);
   }
@@ -14484,7 +14503,7 @@ function toggleSetDone(exIdx,setIdx){
     const lIdx=isBW2?0:1,rIdx=isBW2?1:2;
     if(inputs[lIdx]&&!set.repsL&&inputs[lIdx].placeholder&&inputs[lIdx].placeholder!=='—'){set.repsL=parseFloat(inputs[lIdx].placeholder)||0;inputs[lIdx].value=set.repsL;}
     if(inputs[rIdx]&&!set.repsR&&inputs[rIdx].placeholder&&inputs[rIdx].placeholder!=='—'){set.repsR=parseFloat(inputs[rIdx].placeholder)||0;inputs[rIdx].value=set.repsR;}
-    if(!isBW2&&inputs[0]&&!set.weight&&inputs[0].placeholder&&inputs[0].placeholder!=='—'){set.weight=parseFloat(inputs[0].placeholder)||0;inputs[0].value=set.weight;}
+    if(!isBW2&&inputs[0]&&!set.weight&&!set.zeroWeight&&inputs[0].placeholder&&inputs[0].placeholder!=='—'){set.weight=parseFloat(inputs[0].placeholder)||0;set.zeroWeight=(set.weight===0);inputs[0].value=set.weight;}
     set.reps=(set.repsL||0)+(set.repsR||0);
   }else if(isBW2){
     // ROOT CAUSE of "bodyweight pull-ups recorded as weighted" (2026-10-05): a reps-only exercise has no weight box, so inputs[0] here is the
@@ -14493,7 +14512,7 @@ function toggleSetDone(exIdx,setIdx){
     if(inputs[0]&&!set.reps&&inputs[0].placeholder&&inputs[0].placeholder!=='—'){set.reps=parseFloat(inputs[0].placeholder)||0;inputs[0].value=set.reps;}
     set.weight=0;set.autoWeight=false;
   }else{
-    if(inputs[0]&&!set.weight&&inputs[0].placeholder&&inputs[0].placeholder!=='—'){set.weight=parseFloat(inputs[0].placeholder)||0;inputs[0].value=set.weight;}
+    if(inputs[0]&&!set.weight&&!set.zeroWeight&&inputs[0].placeholder&&inputs[0].placeholder!=='—'){set.weight=parseFloat(inputs[0].placeholder)||0;set.zeroWeight=(set.weight===0);inputs[0].value=set.weight;}
     if(inputs[1]&&!set.reps&&inputs[1].placeholder&&inputs[1].placeholder!=='—'){set.reps=parseFloat(inputs[1].placeholder)||0;inputs[1].value=set.reps;}
   }
   // RIR/RPE lives in a separate .rpe-input field, not .set-input, so it needs its own auto-fill —
