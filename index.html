@@ -824,7 +824,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-08.1</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-11.2</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -1233,7 +1233,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
 <div class="modal-overlay" id="modal-new-exercise">
   <div class="modal"><div class="modal-handle"></div><div class="modal-title" id="new-ex-modal-title">New Exercise</div>
     <div class="modal-body">
-      <div class="input-label">Exercise Name</div><input id="new-ex-name" placeholder="e.g. Incline Dumbbell Press"/>
+      <div class="input-label">Exercise Name</div><input id="new-ex-name" placeholder="e.g. Incline Dumbbell Press" oninput="showSimilarExercises()"/><div id="new-ex-similar"></div>
       <div class="input-label mt12">Primary Muscle</div>
       <select id="new-ex-muscle"></select>
       <div class="input-label mt12">Secondary Muscles</div><input id="new-ex-secondary" placeholder="e.g. Triceps, Front Delts"/>
@@ -1368,6 +1368,12 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       <button class="btn btn-ghost flex-1" onclick="closeModal('modal-save-history-routine')">Cancel</button>
       <button class="btn btn-primary flex-1" onclick="saveHistoryAsRoutine()">Save routine</button>
     </div>
+  </div>
+</div>
+<div class="modal-overlay" id="modal-tidy">
+  <div class="modal"><div class="modal-handle"></div><div class="modal-title">Tidy up exercises</div>
+    <div class="modal-body" id="tidy-body"></div>
+    <div class="modal-actions" id="tidy-actions"></div>
   </div>
 </div>
 <!-- MEASUREMENTS TAB -->
@@ -14093,7 +14099,7 @@ function buildExerciseCard(exIdx){
   const effortHdr=ex.useRIR?'RIR':'RPE';
   const isUni=!!exData.uni;
   wrap.innerHTML='<div class="exercise-header">'
-    +'<div><div class="exercise-name" style="cursor:pointer;color:var(--accent)" onclick="openProgressModal(\''+ex.exId+'\')">'+escHtml(exData.name)+' \u203a</div><div class="exercise-meta">'+escHtml(metaParts.join(' · '))+'</div></div>'
+    +'<div><div class="exercise-name" style="cursor:pointer;color:var(--accent)" onclick="openProgressModal(\''+ex.exId+'\')">'+escHtml(exData.name)+' \u203a</div><div class="exercise-meta">'+escHtml(metaParts.join(' · '))+'</div>'+setupChipHtml(ex,exData)+'</div>'
     +'<div style="display:flex;gap:4px">'
     +'<button class="btn btn-ghost btn-sm" onclick="toggleExerciseFinished('+exIdx+')" title="Mark this exercise finished" style="font-weight:700;'+(ex.finished||((ex.sets||[]).length&&(ex.sets||[]).every(x=>x&&x.done))?'color:var(--green);border-color:var(--green);background:rgba(34,197,94,0.15)':'')+'">\u2713</button>'
     +'<button class="btn btn-ghost btn-sm" onclick="openNoteModal(\''+ex.exId+'\')">📌</button>'
@@ -15164,6 +15170,7 @@ function openAddExerciseModal(dest){
   fromWorkout=true;
   pickerDestination=dest||'workout';
   pickerState={step:0,muscle:null,exDef:null,equipment:null,position:null,grip:null,isUni:false,modifier:null,modifierCustomMode:false,attachment:null,customValues:{},addingField:null,cablePosition:null,benchBack:null,benchSeat:null,showBenchSetup:false,usedLastConfig:false,searchQuery:'',source:'all',addMode:null};
+  if(getPickerSourceExercises('mine').length)pickerState.source='mine'; // 2026-12-11: finding beats creating — the picker opens on the exercises you've actually used
   renderPickerStep();
   openModal('modal-add-exercise');
 }
@@ -15247,7 +15254,7 @@ function pickerUseCounts(){
 function getPickerSourceExercises(src){
   const pool=new Set(state.autoRoutinePool||[]);
   const counts=pickerUseCounts();
-  const list=src==='pool'?state.exercises.filter(e=>pool.has(e.id)):state.exercises.filter(e=>counts[e.id]||e.savedToMine); // 2026-12-08 (user: My exercises listed exercises never used): used ones, plus ones saved here on purpose (＋ New exercise / ＋ Custom set savedToMine) so they don't vanish before first use
+  const list=src==='pool'?state.exercises.filter(e=>pool.has(e.id)):state.exercises.filter(e=>(counts[e.id]||e.savedToMine)&&!e.hidden); // 2026-12-08 (user: My exercises listed exercises never used): used ones, plus ones saved here on purpose (＋ New exercise / ＋ Custom set savedToMine) so they don't vanish before first use
   return list.sort((a,b)=>((counts[b.id]||0)-(counts[a.id]||0))||String(a.name).localeCompare(String(b.name))); // most-used first
 }
 function renderPickerSourceTabs(){
@@ -15263,7 +15270,7 @@ function renderPickerSourceTabs(){
   el.innerHTML=tabs.map(t=>'<button type="button" class="sort-chip'+(cur===t[0]?' active':'')+'" onclick="setPickerSource(\''+t[0]+'\')">'+t[1]+(t[2]!=null?' <span style="opacity:.7">'+t[2]+'</span>':'')+'</button>').join('');
 }
 function setPickerSource(src){
-  pickerState.source=src;pickerState.muscle=null;pickerState.step=0;pickerState.searchQuery='';
+  pickerState.source=src;pickerState.muscle=null;pickerState.step=0;pickerState.searchQuery='';pickerState.mineHidden=false;
   const inp=document.getElementById('picker-search-input');if(inp)inp.value='';
   renderPickerStep();
 }
@@ -15271,6 +15278,7 @@ function renderPickerSourceStep(){ // steps 0 and 1 of the Auto pool / My exerci
   const src=pickerState.source,step=pickerState.step;
   const titleEl=document.getElementById('picker-title'),list=document.getElementById('picker-list');
   const all=getPickerSourceExercises(src),counts=pickerUseCounts(),pool=new Set(state.autoRoutinePool||[]);
+  if(src==='mine'){renderPickerMineFlat(list,titleEl);return;}
   const query=(pickerState.searchQuery||'').trim().toLowerCase();
   const rowFor=(ex,dot)=>{
     const n=counts[ex.id]||0;
@@ -15281,6 +15289,7 @@ function renderPickerSourceStep(){ // steps 0 and 1 of the Auto pool / My exerci
       +'<div style="min-width:0"><span class="bold" style="font-size:14px">'+escHtml(ex.name)+'</span><div class="small text3" style="margin-top:1px">'+escHtml(meta)+'</div></div></div>'
       +'<span style="color:var(--accent);font-size:20px">\uff0b</span>';
     div.onclick=()=>pickerPickExisting(ex.id);
+    if(src==='pool')attachRowSwipe(div,()=>removeFromPoolSwipe(ex.id));
     return div;
   };
   const addRow=document.createElement('div');
@@ -15316,6 +15325,158 @@ function renderPickerSourceStep(){ // steps 0 and 1 of the Auto pool / My exerci
     titleEl.textContent='Select Exercise';
     all.filter(e=>(e.muscle||'Other')===pickerState.muscle).forEach(ex=>list.appendChild(rowFor(ex,false)));
   }
+}
+// EXERCISE LISTS (2026-12-11, user: "build the rest" of the My exercises / near-duplicates plan). My exercises is one flat list, most recently done first, with the last
+// weight × reps on each row, search always showing and a muscle filter; swipe a row left to hide it (Undo + a Hidden list to restore). Auto pool rows swipe to remove.
+// Creating a custom exercise warns when you already have something similar; the exercise note (seat/cable setup) shows on the card and is saved with each session.
+function attachRowSwipe(el,onSwipe){
+  let x0=0,y0=0,dx=0,live=false,moved=false;
+  el.addEventListener('touchstart',e=>{const t=e.touches[0];x0=t.clientX;y0=t.clientY;dx=0;live=true;moved=false;el.style.transition='none';},{passive:true});
+  el.addEventListener('touchmove',e=>{
+    if(!live)return;const t=e.touches[0];dx=t.clientX-x0;const dy=t.clientY-y0;
+    if(!moved&&Math.abs(dy)>Math.abs(dx)){live=false;el.style.transform='';return;}
+    if(Math.abs(dx)>8)moved=true;
+    if(dx<0)el.style.transform='translateX('+Math.max(dx,-120)+'px)';
+  },{passive:true});
+  el.addEventListener('touchend',()=>{
+    if(!live)return;live=false;el.style.transition='transform .15s';
+    if(dx<-80){el.style.transform='translateX(-100%)';setTimeout(onSwipe,120);}else el.style.transform='';
+  });
+}
+function restoreStateFromSnapshot(snap){
+  const restored=JSON.parse(snap);Object.keys(state).forEach(k=>delete state[k]);Object.assign(state,restored);
+  invalidatePRCache();save();renderExerciseDB();
+}
+function pickerAgo(date){const d=Math.floor((Date.now()-new Date(date))/864e5);return d<=0?'today':d===1?'yesterday':d+' days ago';}
+function mineMatches(e,q){return String(e.name).toLowerCase().includes(q)||String(e.muscle||'').toLowerCase().includes(q)||(e.aliases||[]).some(a=>String(a).toLowerCase().includes(q));}
+function renderPickerMineFlat(list,titleEl){
+  const st=tidyStats(),q=(pickerState.searchQuery||'').trim().toLowerCase(),pool=new Set(state.autoRoutinePool||[]);
+  const hiddenAll=state.exercises.filter(e=>e.hidden);
+  if(pickerState.mineHidden){
+    titleEl.textContent='Hidden exercises';
+    const back=document.createElement('div');back.style.cssText='padding:10px 16px';
+    back.innerHTML='<button type="button" class="btn btn-ghost btn-full" style="font-size:13px">‹ Back to My exercises</button>';
+    back.querySelector('button').onclick=()=>{pickerState.mineHidden=false;renderPickerStep();};
+    list.appendChild(back);
+    if(!hiddenAll.length){const m=document.createElement('div');m.className='small text2';m.style.cssText='text-align:center;padding:14px 24px';m.textContent='Nothing hidden.';list.appendChild(m);}
+    hiddenAll.filter(e=>!q||mineMatches(e,q)).forEach(e=>{
+      const row=document.createElement('div');row.className='ex-item';
+      row.innerHTML='<div style="flex:1;min-width:0"><span class="bold" style="font-size:14px">'+escHtml(e.name)+'</span><div class="small text3">'+escHtml([e.muscle,e.machine].filter(Boolean).join(' · '))+'</div></div><button type="button" class="btn btn-ghost btn-sm">Restore</button>';
+      row.querySelector('button').onclick=()=>{e.hidden=false;save();renderPickerStep();};
+      list.appendChild(row);
+    });
+    return;
+  }
+  titleEl.textContent='My exercises';
+  const addRow=document.createElement('div');addRow.style.cssText='padding:10px 16px 4px';
+  addRow.innerHTML='<button type="button" class="btn btn-ghost btn-full" style="border-style:dashed;font-size:13px">＋ New exercise</button>';
+  addRow.querySelector('button').onclick=()=>startPickerAddMode('mine');
+  list.appendChild(addRow);
+  const when=e=>{const l=st.last[e.id];return l&&l.date?new Date(l.date).getTime():0;};
+  const all=getPickerSourceExercises('mine').slice().sort((a,b)=>when(b)-when(a)||String(a.name).localeCompare(String(b.name)));
+  const muscles=Array.from(new Set(all.map(e=>e.muscle||'Other')));
+  if(pickerState.mineMuscle&&!muscles.includes(pickerState.mineMuscle))pickerState.mineMuscle='';
+  if(muscles.length>1){
+    const chips=document.createElement('div');chips.style.cssText='display:flex;gap:6px;overflow-x:auto;padding:6px 16px 8px';
+    chips.innerHTML=['']. concat(muscles).map(m=>'<button type="button" class="sort-chip'+((pickerState.mineMuscle||'')===m?' active':'')+'" style="flex-shrink:0">'+escHtml(m||'All')+'</button>').join('');
+    [].forEach.call(chips.children,(btn,i)=>{btn.onclick=()=>{pickerState.mineMuscle=i?muscles[i-1]:'';renderPickerStep();};});
+    list.appendChild(chips);
+  }
+  const shown=all.filter(e=>(!pickerState.mineMuscle||(e.muscle||'Other')===pickerState.mineMuscle)&&(!q||mineMatches(e,q)));
+  if(!shown.length){
+    const m=document.createElement('div');m.className='small text2';m.style.cssText='text-align:center;padding:16px 24px;line-height:1.6';
+    m.textContent=q?'Nothing in My exercises matches “'+pickerState.searchQuery+'”.':'No exercises used yet.';list.appendChild(m);
+  }
+  shown.forEach(e=>{
+    const l=st.last[e.id],n=st.uses[e.id]||0;
+    const meta=[l&&l.date?pickerAgo(l.date):'Not used yet',l&&l.txt?l.txt:'',n?'Used '+n+'×':'',pool.has(e.id)?'In Auto pool':''].filter(Boolean).join(' · ');
+    const row=document.createElement('div');row.className='ex-item';row.style.cssText='cursor:pointer;touch-action:pan-y';
+    row.innerHTML='<div style="display:flex;align-items:center;gap:10px;flex:1;min-width:0"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:'+(MUSCLE_COLORS[e.muscle]||'#aaa')+';flex-shrink:0"></span>'
+      +'<div style="min-width:0"><span class="bold" style="font-size:14px">'+escHtml(e.name)+'</span><div class="small text3" style="margin-top:1px">'+escHtml(meta)+'</div></div></div><span style="color:var(--accent);font-size:20px">＋</span>';
+    row.onclick=()=>pickerPickExisting(e.id);
+    attachRowSwipe(row,()=>hideMyExercise(e.id));
+    list.appendChild(row);
+  });
+  const foot=document.createElement('div');foot.style.cssText='padding:12px 16px;text-align:center';
+  foot.innerHTML='<div class="small text3">Swipe a row left to hide it.</div>'+(hiddenAll.length?'<button type="button" class="btn btn-ghost btn-sm" style="margin-top:8px">Hidden ('+hiddenAll.length+') ›</button>':'');
+  const hb=foot.querySelector('button');if(hb)hb.onclick=()=>{pickerState.mineHidden=true;renderPickerStep();};
+  list.appendChild(foot);
+}
+function hideMyExercise(exId){
+  const ex=getExercise(exId);if(!ex)return;
+  ex.hidden=true;save();renderPickerStep();
+  showUndoToast('Hid “'+ex.name+'” from My exercises',()=>{ex.hidden=false;save();renderPickerStep();},{duration:6000});
+}
+function removeFromPoolSwipe(exId){
+  const ex=getExercise(exId);if(!ex)return;
+  const snap=JSON.stringify(state);
+  toggleAutoRoutinePoolExercise(exId);renderPickerStep();
+  showUndoToast('Removed “'+ex.name+'” from the Auto pool',()=>{restoreStateFromSnapshot(snap);renderPickerStep();},{duration:6000});
+}
+function setupChipHtml(ex,exData){
+  if(String((exData&&exData.note)||'').trim())return ''; // a note already shows on the card (the 📌 line) — only prompt when there isn't one
+  return '<div class="small" style="margin-top:4px;cursor:pointer;color:var(--text3)" onclick="openNoteModal(\''+ex.exId+'\')">⚙ Add setup (seat, cable…)</div>';
+}
+var similarHitIds=[];
+function showSimilarExercises(){
+  const box=document.getElementById('new-ex-similar');if(!box)return;
+  const name=document.getElementById('new-ex-name').value;
+  const k=tidyKey(name);
+  if(editingExId||name.trim().length<3||!k.tokens.length){box.innerHTML='';similarHitIds=[];return;}
+  const st=tidyStats();
+  const hits=(state.exercises||[]).map(e=>{
+    let best=0;
+    [e.name].concat(e.aliases||[]).forEach(nm=>{
+      const B=tidyKey(nm);if(!B.tokens.length)return;
+      if(B.sorted===k.sorted||B.joined===k.joined){best=1;return;}
+      const inter=k.tokens.filter(t=>B.tokens.includes(t)).length,uni=new Set(k.tokens.concat(B.tokens)).size;
+      best=Math.max(best,inter/uni);
+    });
+    return{e,best};
+  }).filter(h=>h.best>=0.6).sort((a,b)=>b.best-a.best||(st.uses[b.e.id]||0)-(st.uses[a.e.id]||0)).slice(0,3);
+  similarHitIds=hits.map(h=>h.e.id);
+  box.innerHTML=hits.map((h,i)=>'<div style="display:flex;align-items:center;gap:10px;margin-top:8px;padding:8px 10px;border:1px solid rgba(var(--accent-rgb),0.35);border-radius:10px;background:rgba(var(--accent-rgb),0.07)">'
+    +'<div style="flex:1;min-width:0"><div class="small text2">You already have</div><div class="bold">'+escHtml(h.e.name)+'</div><div class="small text3">'+(st.uses[h.e.id]?'Used '+st.uses[h.e.id]+'×':'Not used yet')+'</div></div>'
+    +'<button type="button" class="btn btn-primary btn-sm" onclick="useSimilarExercise('+i+')">Use this</button></div>').join('');
+}
+function useSimilarExercise(i){
+  const id=similarHitIds[i],ex=id&&getExercise(id);if(!ex)return;
+  if(ex.hidden){ex.hidden=false;save();}
+  closeModal('modal-new-exercise');
+  if(document.getElementById('screen-exercises').classList.contains('active')){openProgressModal(id);return;}
+  setTimeout(()=>pickerPickExisting(id),300);
+}
+// Never-used clean-up: no history, no routine, not in the pool / pins / tracker / remembered supersets, not saved on purpose, not in the live workout.
+var unusedList=[],unusedSel=null;
+function findUnusedExercises(){
+  const inHist=new Set();(state.history||[]).forEach(w=>{if(w)(w.exercises||[]).forEach(x=>inHist.add(x.exId));});
+  const inRoutine=new Set();(state.routines||[]).forEach(r=>(r.exerciseIds||[]).forEach(id=>inRoutine.add(id)));
+  const keep=new Set((state.autoRoutinePool||[]).concat(state.autoRoutineFixedExIds||[],Object.values(state.autoRoutineMuscleTracker||{})));
+  (state.autoRoutineSupersetPairs||[]).forEach(pr=>pr.forEach(id=>keep.add(id)));
+  let live=[];try{if(activeWorkout)live=(activeWorkout.exercises||[]).map(x=>x.exId);}catch(e){}
+  return(state.exercises||[]).filter(e=>!inHist.has(e.id)&&!inRoutine.has(e.id)&&!keep.has(e.id)&&!live.includes(e.id)&&!e.savedToMine);
+}
+function openUnusedModal(){
+  unusedList=findUnusedExercises();if(!unusedList.length){alert('Nothing to remove.');return;}
+  unusedSel=new Set(unusedList.map(e=>e.id));
+  document.querySelector('#modal-tidy .modal-title').textContent='Remove unused exercises';
+  renderUnused();openModal('modal-tidy');
+}
+function renderUnused(){
+  const body=document.getElementById('tidy-body'),act=document.getElementById('tidy-actions');if(!body||!act)return;
+  const rows=unusedList.map((e,i)=>'<label style="display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--border);cursor:pointer">'
+    +'<input type="checkbox" '+(unusedSel.has(e.id)?'checked ':'')+'onchange="unusedToggle('+i+')" style="width:20px;height:20px;flex-shrink:0;accent-color:var(--accent)">'
+    +'<div style="min-width:0"><div class="bold" style="font-size:14px">'+escHtml(e.name)+'</div><div class="small text3">'+escHtml([e.muscle,e.machine].filter(Boolean).join(' · '))+'</div></div></label>').join('');
+  body.innerHTML='<div class="small text2" style="margin-bottom:6px">Never done, and not in a routine or the Auto pool. You can add any of them back from the library later.</div>'+rows;
+  act.innerHTML='<button class="btn btn-ghost flex-1" onclick="closeModal(\'modal-tidy\')">Close</button><button class="btn btn-primary flex-1" onclick="unusedRemove()">Remove ('+unusedSel.size+')</button>';
+}
+function unusedToggle(i){const e=unusedList[i];if(!e)return;if(unusedSel.has(e.id))unusedSel.delete(e.id);else unusedSel.add(e.id);renderUnused();}
+function unusedRemove(){
+  const ids=unusedList.filter(e=>unusedSel.has(e.id)).map(e=>e.id);if(!ids.length)return;
+  const snap=JSON.stringify(state);
+  ids.forEach(id=>{const i=state.exercises.findIndex(e=>e.id===id);if(i>=0){state.exercises.splice(i,1);detachExerciseReferences(id);}});
+  save();renderExerciseDB();closeModal('modal-tidy');
+  showUndoToast('Removed '+ids.length+' unused exercise'+(ids.length!==1?'s':''),()=>restoreStateFromSnapshot(snap),{duration:10000});
 }
 // Adds an exercise that already exists (it's in the Auto pool / My exercises lists) to wherever the picker was opened for — the same three outcomes
 // pickerAddExercise produces after it has resolved a freshly configured one.
@@ -15794,6 +15955,7 @@ function openNewExerciseModalFromWorkout(){
     ['new-ex-name','new-ex-secondary','new-ex-secondary-fractions','new-ex-note','new-ex-modifier'].forEach(id=>document.getElementById(id).value='');
     document.getElementById('new-ex-machine').value='';document.getElementById('new-ex-bw').value='no';
     document.getElementById('new-ex-uni').checked=false;
+    document.getElementById('new-ex-similar').innerHTML='';
     openModal('modal-new-exercise');
   },300);
 }
@@ -16412,7 +16574,7 @@ function confirmFinishWorkout(){
       const r=s.reps||(!s.done&&s.prevReps?s.prevReps:0);
       return{...s,weight:w,reps:r};
     });
-    return{exId:ex.exId,sets,supersetGroup:ex.supersetGroup,useRIR:!!ex.useRIR,feedback:ex.feedback||null};
+    return{exId:ex.exId,sets,supersetGroup:ex.supersetGroup,useRIR:!!ex.useRIR,feedback:ex.feedback||null,setup:exData.note||undefined};
   });
 
   // Nothing actually performed (e.g. the workout was only opened to set up equipment, or purely
@@ -16792,6 +16954,7 @@ function renderExerciseDB(){
   if(!list)return;
   list.innerHTML='';
   libRowRegistry=[];
+  if(!q)renderTidyBanner(list);
 
   // Build a flat list from EXERCISE_CATALOGUE for browsing
   // Merge with state.exercises (which has history/notes for used ones)
@@ -17129,6 +17292,138 @@ function restoreExerciseReferences(snap){
     if(!state.injuredExercises[id])state.injuredExercises[id]=snap.injured;
   }
 }
+// TIDY UP EXERCISES (2026-12-11, user: many near-duplicate exercises from creating one per blank workout — wants them grouped/merged).
+// Finds likely duplicates (same muscle + equipment; names equal once seat/pin numbers, brackets and filler words are ignored, or one typo apart),
+// then walks them one group at a time: keep one and merge the rest into it (performExerciseMerge does history/routines/pool/etc.), Not the same, or Skip.
+// Merged history entries get loggedAs=<old name> so a seat/cable setting that lived in the name isn't lost. One-level undo = whole-state snapshot.
+var tidyGroups=[],tidyIdx=0,tidySel=null,tidyUndoSnap=null; // var (hoisted): renderExerciseDB can reach renderTidyBanner during boot
+function tidyKey(name){
+  const noise=['seat','pin','setting','settings','notch','level','height','pos','position','kg','lb','lbs','rep','reps','set','sets','machine','the','a','with','on','and','version','new','old','copy'];
+  const tokens=String(name||'').toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]/g,' ').replace(/[0-9.]+/g,' ').replace(/[^a-z]+/g,' ').trim().split(/\s+/)
+    .filter(w=>w&&!noise.includes(w)).map(w=>(w.length>3&&w.endsWith('s')&&!w.endsWith('ss'))?w.slice(0,-1):w);
+  return{tokens,sorted:tokens.slice().sort().join(' '),joined:tokens.join('')};
+}
+function tidyLev1(a,b){ // true when a and b are at most one edit apart
+  if(a===b)return true;const la=a.length,lb=b.length;if(Math.abs(la-lb)>1)return false;
+  let i=0;while(i<la&&i<lb&&a[i]===b[i])i++;
+  if(la===lb)return a.slice(i+1)===b.slice(i+1);
+  return la>lb?a.slice(i+1)===b.slice(i):b.slice(i+1)===a.slice(i);
+}
+function findDuplicateExerciseGroups(){
+  const dismissed=new Set(state.tidyDismissed||[]);
+  const ex=(state.exercises||[]).map(e=>({e,k:tidyKey(e.name)})).filter(o=>o.k.tokens.length);
+  const parent=ex.map((_,i)=>i);const find=i=>parent[i]===i?i:(parent[i]=find(parent[i]));
+  for(let i=0;i<ex.length;i++)for(let j=i+1;j<ex.length;j++){
+    const a=ex[i],b=ex[j];
+    if((a.e.muscle||'')!==(b.e.muscle||''))continue;
+    if(a.e.machine&&b.e.machine&&a.e.machine!==b.e.machine)continue;
+    const A=a.k,B=b.k;
+    let same=A.sorted===B.sorted||A.joined===B.joined||(A.joined.length>=8&&tidyLev1(A.joined,B.joined));
+    if(!same){const inter=A.tokens.filter(t=>B.tokens.includes(t)).length,uni=new Set(A.tokens.concat(B.tokens)).size;same=uni>=4&&inter/uni>=0.8;}
+    if(same)parent[find(i)]=find(j);
+  }
+  const groups={};ex.forEach((o,i)=>{const r=find(i);(groups[r]=groups[r]||[]).push(o.e);});
+  return Object.values(groups).filter(g=>g.length>1&&!dismissed.has(g.map(e=>e.id).sort().join('|')));
+}
+function tidyStats(){
+  const uses={},last={};
+  (state.history||[]).forEach(w=>{ // newest first
+    if(!w)return;
+    (w.exercises||[]).forEach(x=>{
+      const done=(x.sets||[]).filter(s=>s&&s.done);if(!done.length)return;
+      uses[x.exId]=(uses[x.exId]||0)+1;
+      if(!last[x.exId]){const s=done[done.length-1];last[x.exId]={date:w.date,txt:(s.weight!=null&&s.reps!=null)?s.weight+'kg × '+s.reps:''};}
+    });
+  });
+  return{uses,last};
+}
+function tidyBannerEl(title,sub,fn){
+  const b=document.createElement('div');
+  b.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 16px 6px;padding:11px 14px;border:1px solid rgba(var(--accent-rgb),0.35);background:rgba(var(--accent-rgb),0.08);border-radius:12px;cursor:pointer';
+  b.onclick=fn;
+  b.innerHTML='<div><div class="bold">'+title+'</div><div class="small text2">'+sub+'</div></div><div style="color:var(--accent);font-weight:700;white-space:nowrap">Review ›</div>';
+  return b;
+}
+function renderTidyBanner(list){
+  let n=0,u=0;try{n=findDuplicateExerciseGroups().length;u=findUnusedExercises().length;}catch(e){console.error('tidy scan failed:',e);}
+  if(n)list.appendChild(tidyBannerEl('🧹 '+n+' group'+(n!==1?'s look':' looks')+' like duplicates','Merge them so history and targets join up',openTidyModal));
+  if(u)list.appendChild(tidyBannerEl('🗑 '+u+' exercise'+(u!==1?'s':'')+' never used','Not in any routine or the Auto pool — clear the clutter',openUnusedModal));
+}
+function openTidyModal(){
+  document.querySelector('#modal-tidy .modal-title').textContent='Tidy up exercises';
+  tidyGroups=findDuplicateExerciseGroups();tidyIdx=0;tidySel=null;
+  if(!tidyGroups.length){alert('No likely duplicates found.');return;}
+  renderTidyGroup();openModal('modal-tidy');
+}
+function renderTidyGroup(keepSel,nameOverride){
+  const body=document.getElementById('tidy-body'),act=document.getElementById('tidy-actions');if(!body||!act)return;
+  const undoBtn=tidyUndoSnap?'<button class="btn btn-ghost btn-sm" onclick="tidyUndo()">↶ Undo last merge</button>':'';
+  const closeBtn='<button class="btn btn-ghost btn-sm" onclick="closeModal(\'modal-tidy\')">Close</button>';
+  if(tidyIdx>=tidyGroups.length){
+    body.innerHTML='<div class="bold" style="font-size:16px;margin-bottom:6px">'+(tidyGroups.length?'That’s every group for now':'All tidy ✓')+'</div>'
+      +'<div class="small text2" style="margin-bottom:14px">'+(tidyGroups.length?'Skipped groups come back next time you open this.':'No more likely duplicates.')+'</div>'
+      +'<div style="display:flex;gap:10px">'+undoBtn+closeBtn+'</div>';
+    act.innerHTML='';return;
+  }
+  const g=tidyGroups[tidyIdx],st=tidyStats();
+  if(!keepSel||!tidySel){g.sort((a,b)=>(st.uses[b.id]||0)-(st.uses[a.id]||0));tidySel={keep:g[0].id,incl:new Set(g.map(e=>e.id))};}
+  const keeper=g.find(e=>e.id===tidySel.keep)||g[0];
+  const nm=!keepSel?keeper.name:(nameOverride!=null?nameOverride:((document.getElementById('tidy-name')||{}).value||keeper.name));
+  const rows=g.map((e,i)=>{
+    const u=st.uses[e.id]||0,l=st.last[e.id];
+    let ago='';if(l&&l.date){const d=Math.floor((Date.now()-new Date(l.date))/864e5);ago=d<=0?'today':d===1?'yesterday':d+' days ago';}
+    const meta=[u?'Used '+u+'×':'Never used',ago?'last '+ago:'',l&&l.txt?l.txt:''].filter(Boolean).join(' · ');
+    const isKeep=e.id===keeper.id;
+    return '<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border)">'
+      +'<input type="checkbox" '+(tidySel.incl.has(e.id)?'checked ':'')+(isKeep?'disabled ':'')+'onchange="tidyToggle('+i+')" style="width:20px;height:20px;flex-shrink:0;accent-color:var(--accent)">'
+      +'<div style="flex:1;min-width:0"><div class="bold">'+escHtml(e.name)+'</div><div class="small text2">'+escHtml(meta)+'</div></div>'
+      +'<button class="btn btn-sm '+(isKeep?'btn-primary':'btn-ghost')+'" onclick="tidyKeep('+i+')">'+(isKeep?'✓ Keep':'Keep')+'</button></div>';
+  }).join('');
+  const n=g.filter(e=>e.id!==keeper.id&&tidySel.incl.has(e.id)).length;
+  body.innerHTML='<div class="small text2" style="margin-bottom:4px">Group '+(tidyIdx+1)+' of '+tidyGroups.length+(keeper.muscle?' · '+escHtml(keeper.muscle):'')+'</div>'
+    +'<div class="small text3" style="margin-bottom:6px">These look like the same exercise. Tick the ones to merge into the one you keep.</div>'
+    +rows
+    +'<div class="input-label" style="margin-top:12px">Keep as</div><input id="tidy-name" value="'+escHtml(nm)+'"/>'
+    +'<div style="display:flex;gap:10px;margin-top:12px">'+undoBtn+closeBtn+'</div>';
+  act.innerHTML='<button class="btn btn-ghost flex-1" onclick="tidySkip()">Skip</button>'
+    +'<button class="btn btn-ghost flex-1" onclick="tidyNotSame()">Not the same</button>'
+    +'<button class="btn btn-primary flex-1" onclick="tidyMerge()">Merge'+(n?' ('+n+')':'')+'</button>';
+}
+function tidyKeep(i){const g=tidyGroups[tidyIdx];if(!g||!g[i]||!tidySel)return;tidySel.keep=g[i].id;tidySel.incl.add(g[i].id);renderTidyGroup(true,g[i].name);}
+function tidyToggle(i){const g=tidyGroups[tidyIdx];if(!g||!g[i]||!tidySel||g[i].id===tidySel.keep)return;const id=g[i].id;if(tidySel.incl.has(id))tidySel.incl.delete(id);else tidySel.incl.add(id);renderTidyGroup(true);}
+function tidySkip(){tidyIdx++;tidySel=null;renderTidyGroup();}
+function tidyNotSame(){
+  const g=tidyGroups[tidyIdx];if(!g)return;
+  state.tidyDismissed=(state.tidyDismissed||[]).concat(g.map(e=>e.id).sort().join('|'));save();
+  tidyGroups.splice(tidyIdx,1);tidySel=null;renderTidyGroup();renderExerciseDB();
+}
+function tidyMerge(){
+  const g=tidyGroups[tidyIdx];if(!g||!tidySel)return;
+  const keeper=getExercise(tidySel.keep);if(!keeper)return;
+  const sources=g.filter(e=>e.id!==keeper.id&&tidySel.incl.has(e.id));
+  if(!sources.length){alert('Tick at least one other exercise to merge into the one you keep.');return;}
+  const newName=((document.getElementById('tidy-name')||{}).value||'').trim();
+  tidyUndoSnap=JSON.stringify(state);
+  sources.forEach(src=>{
+    if(src.name.toLowerCase()!==keeper.name.toLowerCase()){
+      (state.history||[]).forEach(w=>{if(w)(w.exercises||[]).forEach(x=>{if(x&&x.exId===src.id&&!x.loggedAs)x.loggedAs=src.name;});});
+    }
+    keeper.aliases=Array.from(new Set((keeper.aliases||[]).concat([src.name],src.aliases||[])));
+    if(src.note&&!(keeper.note||'').includes(src.note))keeper.note=(keeper.note?keeper.note+'\n':'')+src.note;
+    performExerciseMerge(src.id,keeper.id);
+  });
+  if(newName&&newName!==keeper.name){keeper.name=newName;if(keeper.baseName!=null)keeper.baseName=newName;}
+  save();renderExerciseDB();
+  tidyGroups.splice(tidyIdx,1);tidySel=null;renderTidyGroup();
+  showUndoToast('Merged '+sources.length+' into “'+keeper.name+'”',tidyUndo,{duration:10000});
+}
+function tidyUndo(){
+  if(!tidyUndoSnap)return;
+  const restored=JSON.parse(tidyUndoSnap);tidyUndoSnap=null;
+  Object.keys(state).forEach(k=>delete state[k]);Object.assign(state,restored);
+  invalidatePRCache();save();renderExerciseDB();
+  tidyGroups=findDuplicateExerciseGroups();tidyIdx=0;tidySel=null;renderTidyGroup();
+}
 function performExerciseMerge(sourceId,targetId){
   (state.history||[]).forEach(w=>{
     if(!w)return;
@@ -17223,6 +17518,7 @@ function openLibraryEditModal(seedMuscle,seedName,exId){
   document.getElementById('new-ex-note').value=ex?(ex.note||''):'';
   document.getElementById('new-ex-modifier').value=ex?(ex.modifier||''):'';
   document.getElementById('new-ex-uni').checked=ex?!!ex.uni:false;
+  document.getElementById('new-ex-similar').innerHTML='';
   openModal('modal-new-exercise');
 }
 function checkExForPR(exId){
@@ -17380,6 +17676,8 @@ function openHistoryDetail(id){
     // all-time Progress Chart, same modal/data as the in-workout 📈 button and the new Review tab
     // Personal Records list. Closes this modal first rather than stacking two full-screen modals.
     html+='<div class="bold mt12"'+(exData?' style="cursor:pointer;color:var(--accent)" onclick="closeModal(\'modal-history-detail\');openProgressModal(\''+ex.exId+'\')"':'')+'>'+(exData?escHtml(exData.name)+' \u203a':'Unknown')+'</div>';
+    if(ex.loggedAs&&exData&&ex.loggedAs.toLowerCase()!==exData.name.toLowerCase())html+='<div class="small text3" style="font-style:italic">logged as “'+escHtml(ex.loggedAs)+'”</div>';
+    if(ex.setup)html+='<div class="small text3" style="font-style:italic">Setup: '+escHtml(ex.setup)+'</div>';
     if(exData)html+='<div class="small text3">'+[exData.muscle,exData.machine].filter(Boolean).join(' · ')+'</div>';
     ex.sets.forEach((s,i)=>{
       if(s.done){
