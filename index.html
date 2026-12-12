@@ -825,7 +825,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-12.1</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-12.2</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -4363,8 +4363,10 @@ function openEditRoutineModal(){
   editingRoutineExIds.forEach(id=>{
     const hasExplicit=!!(r.repRanges&&Object.prototype.hasOwnProperty.call(r.repRanges,id));
     const repRange=hasExplicit?(r.repRanges[id]||null):findFallbackRepRange(id,r.id);
-    editingRoutineMeta[id]={repRange,useRIR:!!(r.rirModes&&r.rirModes[id]),repRangeExplicit:hasExplicit};
+    editingRoutineMeta[id]={repRange,useRIR:!!(r.rirModes&&r.rirModes[id]),repRangeExplicit:hasExplicit,restSecs:(r.restTimes&&r.restTimes[id])||0};
   });
+  editingRoutineSS={};
+  (r.exerciseIds||[]).forEach((id,i)=>{const g=r.supersetGroups&&r.supersetGroups[i];if(g!=null)editingRoutineSS[id]=g;});
   document.getElementById('edit-routine-modal-title').textContent='Edit Routine';
   document.getElementById('edit-routine-name').value=r.name;
   document.getElementById('edit-routine-desc').value=r.desc||'';
@@ -4383,6 +4385,7 @@ function openEditRoutineModal(){
 
 function renderEditRoutineExList(){
   const list=document.getElementById('edit-routine-ex-list');
+  normalizeEditingSS();
   if(!editingRoutineExIds.length){list.innerHTML='<div class="small text2" style="text-align:center;padding:10px 0">No exercises yet. Tap + Add Exercise below.</div>';return;}
   list.innerHTML=editingRoutineExIds.map((id,idx)=>{
     const ex=getExercise(id);if(!ex)return'';
@@ -4395,7 +4398,15 @@ function renderEditRoutineExList(){
     const rr=meta.repRange||{};const repCol=meta.repRangeExplicit?'var(--text)':'var(--text3)';
     const stepBtn=(d,t)=>'<button type="button" class="btn btn-ghost btn-sm" style="padding:2px 11px;font-size:17px;line-height:1.1;border:none" onclick="stepRoutineExSets(\''+id+'\','+d+')">'+t+'</button>';
     const repIn=(k,v)=>'<input type="number" inputmode="numeric" min="1" max="99" value="'+(v||'')+'" placeholder="–" onchange="setRoutineExRep(\''+id+'\',\''+k+'\',this.value)" style="width:42px;height:30px;padding:0 2px;text-align:center;font-size:13px;font-weight:700;color:'+repCol+';border-radius:8px">';
-    return'<div class="edit-ex-row" data-routine-ex-idx="'+idx+'"'+(injured?' style="opacity:0.7"':'')+'>'
+    const sgId=editingRoutineSS[id],sgC=sgId?getSupersetColor(sgId):null,sgCol=sgC?sgC.text:null; // getSupersetColor returns {bg,border,text}
+    const nextId=editingRoutineExIds[idx+1],linkedNext=!!(sgId&&nextId&&editingRoutineSS[nextId]===sgId);
+    const restV=(meta.restSecs!=null)?meta.restSecs:0;
+    const restOpts=[[0,'Auto'],[30,'30s'],[45,'45s'],[60,'60s'],[75,'75s'],[90,'90s'],[120,'2:00'],[150,'2:30'],[180,'3:00'],[240,'4:00'],[300,'5:00']];
+    if(restV&&!restOpts.some(o=>o[0]===restV))restOpts.push([restV,restV+'s']);
+    const restSel='<select onchange="setRoutineExRest(\''+id+'\',this.value)" style="font-size:11px;padding:4px 8px;height:auto;width:auto;border-radius:999px;background:var(--bg3);border:1px solid var(--border);color:var(--text2)">'
+      +restOpts.map(o=>'<option value="'+o[0]+'"'+(o[0]===restV?' selected':'')+'>Rest: '+o[1]+'</option>').join('')+'</select>';
+    const linkChip=(idx<editingRoutineExIds.length-1)?'<button class="sort-chip" style="font-size:11px;padding:4px 10px'+(linkedNext?';border-color:'+sgCol+';color:'+sgCol:'')+'" onclick="toggleRoutineExLink('+idx+')">🔗 '+(linkedNext?'Superset ✓':'Superset with next')+'</button>':'';
+    return'<div class="edit-ex-row" data-routine-ex-idx="'+idx+'" style="'+(injured?'opacity:0.7;':'')+(sgC?'border-left:3px solid '+sgCol+';padding-left:8px;background:'+sgC.bg+';':'')+'">'
       +'<div style="width:22px;height:22px;border-radius:6px;background:var(--bg4);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--text2);flex-shrink:0">'+(idx+1)+'</div>'
       +'<span class="rd-muscle-dot" style="background:'+color+'"></span>'
       +'<div style="flex:1;min-width:0"><div class="bold" style="font-size:13px">'+escHtml(ex.name)+(injured?' <span style="color:var(--red);font-size:11px">\ud83e\uddbd Resting</span>':'')+'</div>'
@@ -4405,6 +4416,7 @@ function renderEditRoutineExList(){
         :'<div style="display:flex;align-items:center;background:var(--bg3);border:1px solid var(--border);border-radius:10px">'+stepBtn(-1,'−')+'<span style="min-width:50px;text-align:center;font-weight:700;font-size:13px">'+nSets+' set'+(nSets!==1?'s':'')+'</span>'+stepBtn(1,'+')+'</div>')
       +'<div style="display:flex;align-items:center;gap:4px">'+repIn('min',rr.min)+'<span class="small text3">–</span>'+repIn('max',rr.max)+'<span class="small text3">reps</span></div>'
       +'<button class="sort-chip" style="font-size:11px;padding:4px 10px" onclick="toggleRoutineExRIR(\''+id+'\')">Track: '+(meta.useRIR?'RIR':'RPE')+'</button>'
+      +restSel+linkChip
       +'</div></div>'
       +'<div style="display:flex;gap:4px">'
       +'<button class="btn btn-danger btn-sm" onclick="removeRoutineEx('+idx+')" style="padding:4px 8px">✕</button>'
@@ -4415,7 +4427,7 @@ function renderEditRoutineExList(){
 // ── EDIT ROUTINE EXERCISE REORDER (long-press anywhere on a row to drag it) ──
 function initRoutineExDragSort(){
   const list=document.getElementById('edit-routine-ex-list');
-  initLongPressDragSort(list,'[data-routine-ex-idx]','data-routine-ex-idx','button, input',(fromIdx,toIdx)=>{
+  initLongPressDragSort(list,'[data-routine-ex-idx]','data-routine-ex-idx','button, input, select',(fromIdx,toIdx)=>{
     fromIdx=parseInt(fromIdx);toIdx=parseInt(toIdx);
     const moved=editingRoutineExIds.splice(fromIdx,1)[0];
     editingRoutineExIds.splice(toIdx,0,moved);
@@ -4472,6 +4484,41 @@ function setRoutineExRep(id,k,v){
   m.repRangeExplicit=true;
   renderEditRoutineExList();
 }
+// ROUTINE EDITOR: SUPERSETS + REST (2026-12-12, user: "I can't edit rest times or supersets from this edit menu either"). Supersets are held by exercise id while editing
+// (editingRoutineSS) so dragging/removing/adding can't misalign them; "Superset with next" links/unlinks neighbours, and normalizeEditingSS dissolves any group that
+// is no longer made of 2+ adjacent exercises. Saved back as the position-aligned r.supersetGroups the rest of the app reads. r.restTimes[exId] = seconds of rest
+// after each working set of that exercise (copied onto the workout exercise as restSecs; a superset round rests for the longest custom time in the group).
+var editingRoutineSS={};
+function normalizeEditingSS(){
+  const ids=editingRoutineExIds,ss=editingRoutineSS||(editingRoutineSS={});
+  Object.keys(ss).forEach(k=>{if(!ids.includes(k)||ss[k]==null)delete ss[k];});
+  const seen=new Set();let i=0;
+  while(i<ids.length){
+    const g=ss[ids[i]];if(g==null){i++;continue;}
+    let j=i;while(j+1<ids.length&&ss[ids[j+1]]===g)j++;
+    if(j===i)delete ss[ids[i]];
+    else if(seen.has(g)){const ng=uid();for(let k=i;k<=j;k++)ss[ids[k]]=ng;seen.add(ng);}
+    else seen.add(g);
+    i=j+1;
+  }
+}
+function toggleRoutineExLink(idx){
+  const ids=editingRoutineExIds;if(idx<0||idx>=ids.length-1)return;
+  const a=ids[idx],b=ids[idx+1],ss=editingRoutineSS;
+  if(ss[a]!=null&&ss[a]===ss[b]){
+    const g=ss[a],ng=uid();
+    for(let k=idx+1;k<ids.length&&ss[ids[k]]===g;k++)ss[ids[k]]=ng;
+  }else{
+    const ga=ss[a],gb=ss[b],g=ga||gb||uid();
+    Object.keys(ss).forEach(k=>{if((ga&&ss[k]===ga)||(gb&&ss[k]===gb))ss[k]=g;});
+    ss[a]=g;ss[b]=g;
+  }
+  renderEditRoutineExList();
+}
+function setRoutineExRest(id,v){
+  if(!editingRoutineMeta[id])editingRoutineMeta[id]={repRange:null,useRIR:false,repRangeExplicit:false};
+  editingRoutineMeta[id].restSecs=parseInt(v)||0;
+}
 function openRepRangeEditor(exId){
   repRangeEditingExId=exId;
   const m=editingRoutineMeta[exId]||{repRange:null,repRangeExplicit:false};
@@ -4523,6 +4570,11 @@ function saveEditRoutine(){
   Object.keys(setCounts).forEach(k=>{if(!editingRoutineExIds.includes(k))delete setCounts[k];});
   editingRoutineExIds.forEach(id=>{const m=editingRoutineMeta[id];if(m&&m.sets!=null&&m.sets!==getRoutineEffectiveSetCount(oldR,id))setCounts[id]=m.sets;});
   oldR.setCounts=setCounts;
+  normalizeEditingSS();
+  oldR.supersetGroups=editingRoutineExIds.map(id=>editingRoutineSS[id]||null);
+  const restTimes={};
+  editingRoutineExIds.forEach(id=>{const m=editingRoutineMeta[id];const v=(m&&m.restSecs!=null)?m.restSecs:((oldR.restTimes&&oldR.restTimes[id])||0);if(v>0)restTimes[id]=v;});
+  oldR.restTimes=restTimes;
   save();renderRoutinesList();closeModal('modal-edit-routine');
   openRoutineDetail(editingRoutineIdx);
   checkPriorityReorderAfterEdit(state.routines[editingRoutineIdx].id);
@@ -8908,6 +8960,7 @@ function duplicateRoutineForMeso(routine){
   const newRoutine={...routine,id:uid(),name:newName,exerciseIds:newExerciseIds,repRanges:newRepRanges,rirModes:newRirModes};
   delete newRoutine.pinned;
   newRoutine.setCounts={};Object.keys(routine.setCounts||{}).forEach(oldId=>{if(idMap[oldId])newRoutine.setCounts[idMap[oldId]]=routine.setCounts[oldId];});
+  newRoutine.restTimes={};Object.keys(routine.restTimes||{}).forEach(oldId=>{if(idMap[oldId])newRoutine.restTimes[idMap[oldId]]=routine.restTimes[oldId];});
   if(routine.supersetGroups)newRoutine.supersetGroups=[...routine.supersetGroups]; // indexed by position, order preserved
   state.routines.push(newRoutine);
   return newRoutine;
@@ -9117,7 +9170,7 @@ function duplicateRoutine(i){
   const r=state.routines[i];
   const copy={...r,id:uid(),name:r.name+' (Copy)',exerciseIds:[...(r.exerciseIds||[])],supersetGroups:[...(r.supersetGroups||[])],repRanges:{...(r.repRanges||{})},rirModes:{...(r.rirModes||{})}};
   delete copy.pinned; // a duplicate doesn't inherit the Home pin
-  copy.setCounts={...(r.setCounts||{})};
+  copy.setCounts={...(r.setCounts||{})};copy.restTimes={...(r.restTimes||{})};
   state.routines.splice(i+1,0,copy);save();renderRoutinesList();
 }
 
@@ -9614,7 +9667,7 @@ function buildRoutineSeedPlan(routineIdx,commit){
           sets=sets.map(s=>({...s,rpe:useRIRForAuto?aimRIR:(10-aimRIR)}));
         }
       }
-      return{exId:id,sets,supersetGroup:sg,repRange:repRangeForAuto,useRIR:useRIRForAuto,autoVolumeSkipped:targetCount===0};
+      return{exId:id,sets,supersetGroup:sg,repRange:repRangeForAuto,useRIR:useRIRForAuto,autoVolumeSkipped:targetCount===0,restSecs:(r.restTimes&&r.restTimes[id])||undefined};
     }
     const prevRaw=getLastSets(id,r.id);
     // Sets logged as "This Workout Only" (routineSet===false, see addSet's split pill) never
@@ -9704,7 +9757,7 @@ function buildRoutineSeedPlan(routineIdx,commit){
         sets=sets.map(s=>(!s.type||s.type==='normal')?{...s,rpe:useRIR?aimRIR:(10-aimRIR)}:s);
       }
     }
-    return{exId:id,sets,supersetGroup:sg,repRange,useRIR};
+    return{exId:id,sets,supersetGroup:sg,repRange,useRIR,restSecs:(r.restTimes&&r.restTimes[id])||undefined};
   }).filter(Boolean);
   // Auto Volume Distribution summary line (2026-08-20) — same visibility spirit as the priority
   // ramp progress note below: explain the numbers rather than leaving them unexplained.
@@ -14474,6 +14527,7 @@ function finishSetSlot(exIdx,setIdx,opts){
     else if(set.type==='dropset'||set.type==='myo')restSecs=45;
     else if(set.type==='failure'||set.type==='1rm')restSecs=180;
     else if(isCompound)restSecs=isAutoSession?120:150;
+    if(ex.restSecs>0&&(!set.type||set.type==='normal'))restSecs=ex.restSecs; // custom rest from the routine editor
     let fireTimer=true;
     if(ex.supersetGroup!=null){
       // 2026-12-11 (user: "No rest between supersets only between a round of supersets"): in EVERY workout, not just Auto Routine, the rest timer starts only once the
@@ -14485,6 +14539,10 @@ function finishSetSlot(exIdx,setIdx,opts){
         const ps=pe.sets[setIdx];return !!(ps&&!ps.done);
       });
       fireTimer=!roundOpen;
+      if(fireTimer&&groupIdxs&&(!set.type||set.type==='normal')){
+        const ov=groupIdxs.map(gi=>activeWorkout.exercises[gi]).filter(e=>e&&e.restSecs>0).map(e=>e.restSecs);
+        if(ov.length)restSecs=Math.max(...ov);
+      }
     }
     if(fireTimer)startRestTimer(restSecs);
   }
