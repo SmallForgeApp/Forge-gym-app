@@ -381,6 +381,15 @@ sized for 5 short labels inside the Personal Records card rather than 2 across t
 .superset-inner .exercise-card:last-child{border-radius:0 0 10px 10px;}
 .edit-ex-row{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border);}
 .edit-ex-row:last-child{border-bottom:none;}
+.re-card{border-bottom:1px solid var(--border);}
+.re-head{display:flex;align-items:center;gap:8px;padding:10px 0;cursor:pointer;}
+.re-num{width:22px;height:22px;border-radius:6px;background:var(--bg4);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--text2);flex-shrink:0;}
+.re-mv{display:flex;gap:4px;flex-shrink:0;}
+.re-mv button{width:34px;height:34px;border-radius:9px;border:1px solid var(--border);background:var(--bg3);color:var(--text2);font-size:12px;padding:0;cursor:pointer;}
+.re-mv button:disabled{opacity:0.25;cursor:default;}
+.re-panel{padding:2px 0 14px 30px;display:flex;flex-direction:column;gap:10px;}
+.re-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+.re-block{margin:10px 0;border-radius:12px;padding:0 10px 0 10px;border-left:3px solid;}
 @keyframes prPop{0%{transform:translate(-50%,-20px);opacity:0;}60%{transform:translate(-50%,4px);}100%{transform:translate(-50%,0);opacity:1;}}
 .pr-toast{position:fixed;top:80px;left:50%;transform:translateX(-50%);background:var(--accent);color:#0a0a0f;font-family:'Bebas Neue',sans-serif;font-size:18px;letter-spacing:2px;padding:10px 24px;border-radius:30px;z-index:300;animation:prPop 0.4s ease forwards;box-shadow:0 4px 20px rgba(var(--accent-rgb),0.4);white-space:nowrap;max-width:calc(100vw - 48px);overflow:hidden;text-overflow:ellipsis;box-sizing:border-box;}
 .section-label{font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:1.2px;padding:16px 20px 8px;font-weight:700;}
@@ -825,7 +834,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-12.2</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-12.3</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -903,12 +912,13 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
     <div class="modal-body">
       <div class="input-label">Routine Name</div><input id="edit-routine-name" placeholder="e.g. Push Day"/>
       <div class="input-label mt12">Description</div><input id="edit-routine-desc" placeholder="optional"/>
+      <label style="display:flex;align-items:center;gap:10px;margin-top:14px;cursor:pointer"><input type="checkbox" id="edit-routine-pin" style="width:20px;height:20px;flex-shrink:0;accent-color:var(--accent)"><span class="small text2">Show on Home screen (one-tap start)</span></label>
       <div class="input-label mt16">Exercises</div>
       <div id="edit-routine-ex-list" style="margin-bottom:10px"></div>
-      <button class="btn btn-ghost btn-full" onclick="openAddExerciseModal('routine')">＋ Add Exercise</button>
+      <button class="btn btn-ghost btn-full" onclick="routineReplaceId=null;openAddExerciseModal('routine')">＋ Add Exercise</button>
     </div>
     <div class="modal-actions">
-      <button class="btn btn-ghost flex-1" onclick="closeModal('modal-edit-routine')">Cancel</button>
+      <button class="btn btn-ghost flex-1" onclick="cancelEditRoutine()">Cancel</button>
       <button class="btn btn-primary flex-1" onclick="saveEditRoutine()">Save Routine</button>
     </div>
   </div>
@@ -1375,6 +1385,15 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
   <div class="modal"><div class="modal-handle"></div><div class="modal-title">Tidy up exercises</div>
     <div class="modal-body" id="tidy-body"></div>
     <div class="modal-actions" id="tidy-actions"></div>
+  </div>
+</div>
+<div class="modal-overlay" id="modal-routine-ss">
+  <div class="modal"><div class="modal-handle"></div><div class="modal-title">Superset</div>
+    <div class="modal-body"><div class="small text2" id="routine-ss-sub" style="margin-bottom:6px"></div><div id="routine-ss-list"></div></div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost flex-1" onclick="closeModal('modal-routine-ss')">Cancel</button>
+      <button class="btn btn-primary flex-1" onclick="applyRoutineSuperset()">Apply</button>
+    </div>
   </div>
 </div>
 <!-- MEASUREMENTS TAB -->
@@ -4379,67 +4398,163 @@ function openEditRoutineModal(){
       closeModal('modal-edit-routine');closeModal('modal-routine-detail');viewingRoutineIdx=null;editingRoutineIdx=null;
     }
   };
+  editingRoutineOpenId=null;editingRoutineNotes={};routineReplaceId=null;
+  document.getElementById('edit-routine-pin').checked=!!r.pinned;
   renderEditRoutineExList();
+  editingRoutineSnap=routineEditSnapshot();
   openModal('modal-edit-routine');
 }
 
-function renderEditRoutineExList(){
-  const list=document.getElementById('edit-routine-ex-list');
-  normalizeEditingSS();
-  if(!editingRoutineExIds.length){list.innerHTML='<div class="small text2" style="text-align:center;padding:10px 0">No exercises yet. Tap + Add Exercise below.</div>';return;}
-  list.innerHTML=editingRoutineExIds.map((id,idx)=>{
-    const ex=getExercise(id);if(!ex)return'';
-    const color=MUSCLE_COLORS[ex.muscle]||'#aaa';
-    const meta=editingRoutineMeta[id]||{repRange:null,useRIR:false,repRangeExplicit:false};
-    const injured=isExerciseInjured(id);
-    const r0=state.routines[editingRoutineIdx];
-    const autoVol=routineUsesAutoVolume(r0);
-    const nSets=(meta.sets!=null)?meta.sets:getRoutineEffectiveSetCount(r0,id);
-    const rr=meta.repRange||{};const repCol=meta.repRangeExplicit?'var(--text)':'var(--text3)';
-    const stepBtn=(d,t)=>'<button type="button" class="btn btn-ghost btn-sm" style="padding:2px 11px;font-size:17px;line-height:1.1;border:none" onclick="stepRoutineExSets(\''+id+'\','+d+')">'+t+'</button>';
-    const repIn=(k,v)=>'<input type="number" inputmode="numeric" min="1" max="99" value="'+(v||'')+'" placeholder="–" onchange="setRoutineExRep(\''+id+'\',\''+k+'\',this.value)" style="width:42px;height:30px;padding:0 2px;text-align:center;font-size:13px;font-weight:700;color:'+repCol+';border-radius:8px">';
-    const sgId=editingRoutineSS[id],sgC=sgId?getSupersetColor(sgId):null,sgCol=sgC?sgC.text:null; // getSupersetColor returns {bg,border,text}
-    const nextId=editingRoutineExIds[idx+1],linkedNext=!!(sgId&&nextId&&editingRoutineSS[nextId]===sgId);
-    const restV=(meta.restSecs!=null)?meta.restSecs:0;
+// ── ROUTINE EDITOR (2026-12-12, user: "have a good think about what to change ... a full feature edit routine where it has everything a user would need") ──
+// Each exercise is a compact card (name + "3 sets · 8–12 reps · Rest 2:00"); tap to open its controls: sets, rep range, rest, RIR/RPE, superset with ANY other
+// exercises, a setup note, replace, remove. ▲ ▼ reorder (a superset moves as one block; its members reorder inside it). Supersets are held by exercise id and
+// always kept adjacent (applyRoutineSuperset pulls the chosen exercises together). Edits only commit on Save; Cancel asks first if anything changed.
+var editingRoutineOpenId=null,editingRoutineNotes={},routineReplaceId=null,editingRoutineSnap='',ssSheetFor=null,ssSheetSel=null;
+function routineEditSnapshot(){
+  return JSON.stringify([document.getElementById('edit-routine-name').value,document.getElementById('edit-routine-desc').value,document.getElementById('edit-routine-pin').checked,editingRoutineExIds,editingRoutineSS,editingRoutineMeta,editingRoutineNotes]);
+}
+function cancelEditRoutine(){
+  if(routineEditSnapshot()===editingRoutineSnap){routineReplaceId=null;closeModal('modal-edit-routine');return;}
+  forgeConfirm('Discard changes?','You have unsaved edits to this routine.',()=>{routineReplaceId=null;closeModal('modal-edit-routine');},{okLabel:'Discard',cancelLabel:'Keep editing'});
+}
+function routineEditUnits(){
+  const units=[];
+  editingRoutineExIds.forEach(id=>{
+    const g=editingRoutineSS[id],last=units[units.length-1];
+    if(g!=null&&last&&editingRoutineSS[last[0]]===g)last.push(id);else units.push([id]);
+  });
+  return units;
+}
+function flattenRoutineUnits(units){editingRoutineExIds.splice(0,editingRoutineExIds.length,...[].concat(...units));}
+function moveRoutineExUnit(ui,dir){const u=routineEditUnits(),j=ui+dir;if(j<0||j>=u.length)return;const t=u[ui];u[ui]=u[j];u[j]=t;flattenRoutineUnits(u);renderEditRoutineExList();}
+function moveRoutineExInGroup(id,dir){
+  const u=routineEditUnits(),g=u.find(x=>x.includes(id));if(!g)return;
+  const i=g.indexOf(id),j=i+dir;if(j<0||j>=g.length)return;
+  const t=g[i];g[i]=g[j];g[j]=t;flattenRoutineUnits(u);renderEditRoutineExList();
+}
+function toggleRoutineExOpen(id){
+  editingRoutineOpenId=(editingRoutineOpenId===id)?null:id;renderEditRoutineExList();
+  if(editingRoutineOpenId){const el=document.querySelector('[data-re-id="'+id+'"]');if(el)el.scrollIntoView({block:'nearest',behavior:'smooth'});}
+}
+function ungroupRoutineBlock(gid){Object.keys(editingRoutineSS).forEach(k=>{if(editingRoutineSS[k]===gid)delete editingRoutineSS[k];});renderEditRoutineExList();}
+function removeRoutineExById(id){
+  const i=editingRoutineExIds.indexOf(id);if(i<0)return;
+  editingRoutineExIds.splice(i,1);delete editingRoutineMeta[id];delete editingRoutineSS[id];delete editingRoutineNotes[id];
+  if(editingRoutineOpenId===id)editingRoutineOpenId=null;
+  renderEditRoutineExList();
+}
+function removeRoutineEx(idx){const id=editingRoutineExIds[idx];if(id)removeRoutineExById(id);}
+function replaceRoutineEx(id){routineReplaceId=id;openAddExerciseModal('routine');}
+function setRoutineExNote(id,v){editingRoutineNotes[id]=v;}
+// Called by both picker paths when the picker was opened for the routine editor: adds the exercise, or swaps it in place of the one being replaced
+// (keeping its position, superset membership, sets, reps, rest and RIR/RPE setting).
+function routineEditorAddExercise(exId){
+  const old=routineReplaceId;routineReplaceId=null;
+  const r0=state.routines[editingRoutineIdx];
+  if(old){
+    if(exId===old)return;
+    if(editingRoutineExIds.includes(exId)){alert('That exercise is already in this routine.');return;}
+    const i=editingRoutineExIds.indexOf(old);
+    if(i>=0){
+      const om=editingRoutineMeta[old]||{};
+      editingRoutineMeta[exId]={repRange:om.repRange||findFallbackRepRange(exId,r0.id)||null,useRIR:!!om.useRIR,repRangeExplicit:!!om.repRangeExplicit,restSecs:om.restSecs||0,
+        sets:(om.sets!=null)?om.sets:getRoutineEffectiveSetCount(r0,old)};
+      editingRoutineExIds[i]=exId;
+      if(editingRoutineSS[old]!=null)editingRoutineSS[exId]=editingRoutineSS[old];
+      delete editingRoutineSS[old];delete editingRoutineMeta[old];delete editingRoutineNotes[old];
+      if(editingRoutineOpenId===old)editingRoutineOpenId=exId;
+      return;
+    }
+  }
+  if(!editingRoutineExIds.includes(exId)){editingRoutineExIds.push(exId);editingRoutineOpenId=exId;}
+}
+function openRoutineSupersetSheet(id){
+  ssSheetFor=id;const g=editingRoutineSS[id];
+  ssSheetSel=new Set(g!=null?editingRoutineExIds.filter(x=>x!==id&&editingRoutineSS[x]===g):[]);
+  renderRoutineSSSheet();openModal('modal-routine-ss');
+}
+function routineSSOthers(){return editingRoutineExIds.filter(id=>id!==ssSheetFor&&getExercise(id));}
+function renderRoutineSSSheet(){
+  const x=getExercise(ssSheetFor);
+  document.getElementById('routine-ss-sub').textContent='Tick the exercises to alternate with '+(x?x.name:'this one')+'. They will be moved next to each other.';
+  const others=routineSSOthers();
+  document.getElementById('routine-ss-list').innerHTML=others.length?others.map((id,i)=>{
+    const e=getExercise(id),g=editingRoutineSS[id];
+    const tag=(g!=null&&g!==editingRoutineSS[ssSheetFor])?'<span class="small text3"> · in another superset</span>':'';
+    return '<label style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);cursor:pointer"><input type="checkbox" '+(ssSheetSel.has(id)?'checked ':'')+'onchange="toggleRoutineSSPick('+i+')" style="width:20px;height:20px;flex-shrink:0;accent-color:var(--accent)">'
+      +'<div style="min-width:0"><div class="bold" style="font-size:14px">'+escHtml(e.name)+tag+'</div><div class="small text3">'+escHtml(e.muscle||'')+'</div></div></label>';
+  }).join(''):'<div class="small text2" style="padding:12px 0">Add another exercise first.</div>';
+}
+function toggleRoutineSSPick(i){const id=routineSSOthers()[i];if(!id)return;if(ssSheetSel.has(id))ssSheetSel.delete(id);else ssSheetSel.add(id);}
+function applyRoutineSuperset(){
+  const x=ssSheetFor;if(!x)return;
+  const ss=editingRoutineSS,old=ss[x],ids=editingRoutineExIds;
+  const members=ids.filter(id=>id===x||ssSheetSel.has(id)); // in current order
+  if(old!=null)Object.keys(ss).forEach(k=>{if(ss[k]===old)delete ss[k];}); // x's old group dissolves; anything still ticked joins the new one
+  if(members.length>=2){
+    const ng=uid();members.forEach(id=>{ss[id]=ng;});
+    const first=ids.indexOf(members[0]),rest=ids.filter(id=>!members.includes(id));
+    rest.splice(first,0,...members);ids.splice(0,ids.length,...rest);
+  }
+  closeModal('modal-routine-ss');renderEditRoutineExList();
+}
+function reCardHtml(id,c){
+  const ex=getExercise(id);if(!ex)return'';
+  const r0=state.routines[editingRoutineIdx];
+  const meta=editingRoutineMeta[id]||(editingRoutineMeta[id]={repRange:null,useRIR:false,repRangeExplicit:false});
+  const autoVol=routineUsesAutoVolume(r0);
+  const nSets=(meta.sets!=null)?meta.sets:getRoutineEffectiveSetCount(r0,id);
+  const rr=meta.repRange||{},restV=meta.restSecs||0,open=editingRoutineOpenId===id;
+  const fmtRest=v=>v?(v>=60?Math.floor(v/60)+':'+String(v%60).padStart(2,'0'):v+'s'):'Auto';
+  const repTxt=rr.min?(rr.min+(rr.max&&rr.max!==rr.min?'–'+rr.max:'')+' reps'):'no rep range';
+  const summary=[autoVol?'Auto sets':nSets+' set'+(nSets!==1?'s':''),repTxt,'Rest '+fmtRest(restV),meta.useRIR?'RIR':'RPE'].join(' · ');
+  const upCall=c.grp?'moveRoutineExInGroup(\''+id+'\',-1)':'moveRoutineExUnit('+c.ui+',-1)';
+  const dnCall=c.grp?'moveRoutineExInGroup(\''+id+'\',1)':'moveRoutineExUnit('+c.ui+',1)';
+  const upDis=c.grp?c.gi===0:c.ui===0,dnDis=c.grp?c.gi===c.glen-1:c.ui===c.units.length-1;
+  let panel='';
+  if(open){
+    const stepBtn=(d,t)=>'<button type="button" class="btn btn-ghost btn-sm" style="padding:2px 12px;font-size:17px;line-height:1.1;border:none" onclick="stepRoutineExSets(\''+id+'\','+d+')">'+t+'</button>';
+    const repIn=(k,v)=>'<input type="number" inputmode="numeric" min="1" max="99" value="'+(v||'')+'" placeholder="–" onchange="setRoutineExRep(\''+id+'\',\''+k+'\',this.value)" style="width:44px;height:32px;padding:0 2px;text-align:center;font-size:13px;font-weight:700;color:'+(meta.repRangeExplicit?'var(--text)':'var(--text3)')+';border-radius:8px">';
     const restOpts=[[0,'Auto'],[30,'30s'],[45,'45s'],[60,'60s'],[75,'75s'],[90,'90s'],[120,'2:00'],[150,'2:30'],[180,'3:00'],[240,'4:00'],[300,'5:00']];
     if(restV&&!restOpts.some(o=>o[0]===restV))restOpts.push([restV,restV+'s']);
-    const restSel='<select onchange="setRoutineExRest(\''+id+'\',this.value)" style="font-size:11px;padding:4px 8px;height:auto;width:auto;border-radius:999px;background:var(--bg3);border:1px solid var(--border);color:var(--text2)">'
-      +restOpts.map(o=>'<option value="'+o[0]+'"'+(o[0]===restV?' selected':'')+'>Rest: '+o[1]+'</option>').join('')+'</select>';
-    const linkChip=(idx<editingRoutineExIds.length-1)?'<button class="sort-chip" style="font-size:11px;padding:4px 10px'+(linkedNext?';border-color:'+sgCol+';color:'+sgCol:'')+'" onclick="toggleRoutineExLink('+idx+')">🔗 '+(linkedNext?'Superset ✓':'Superset with next')+'</button>':'';
-    return'<div class="edit-ex-row" data-routine-ex-idx="'+idx+'" style="'+(injured?'opacity:0.7;':'')+(sgC?'border-left:3px solid '+sgCol+';padding-left:8px;background:'+sgC.bg+';':'')+'">'
-      +'<div style="width:22px;height:22px;border-radius:6px;background:var(--bg4);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--text2);flex-shrink:0">'+(idx+1)+'</div>'
-      +'<span class="rd-muscle-dot" style="background:'+color+'"></span>'
-      +'<div style="flex:1;min-width:0"><div class="bold" style="font-size:13px">'+escHtml(ex.name)+(injured?' <span style="color:var(--red);font-size:11px">\ud83e\uddbd Resting</span>':'')+'</div>'
-      +'<div class="small text2">'+escHtml([ex.muscle,ex.machine].filter(Boolean).join(' · '))+'</div>'
-      +'<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center">'
-      +(autoVol?'<span class="small text3" style="padding:4px 0">Sets: set by Auto Volume</span>'
-        :'<div style="display:flex;align-items:center;background:var(--bg3);border:1px solid var(--border);border-radius:10px">'+stepBtn(-1,'−')+'<span style="min-width:50px;text-align:center;font-weight:700;font-size:13px">'+nSets+' set'+(nSets!==1?'s':'')+'</span>'+stepBtn(1,'+')+'</div>')
-      +'<div style="display:flex;align-items:center;gap:4px">'+repIn('min',rr.min)+'<span class="small text3">–</span>'+repIn('max',rr.max)+'<span class="small text3">reps</span></div>'
-      +'<button class="sort-chip" style="font-size:11px;padding:4px 10px" onclick="toggleRoutineExRIR(\''+id+'\')">Track: '+(meta.useRIR?'RIR':'RPE')+'</button>'
-      +restSel+linkChip
-      +'</div></div>'
-      +'<div style="display:flex;gap:4px">'
-      +'<button class="btn btn-danger btn-sm" onclick="removeRoutineEx('+idx+')" style="padding:4px 8px">✕</button>'
-      +'</div></div>';
+    const restSel='<select onchange="setRoutineExRest(\''+id+'\',this.value)" style="font-size:12px;padding:5px 10px;height:auto;width:auto;border-radius:999px;background:var(--bg3);border:1px solid var(--border);color:var(--text2)">'+restOpts.map(o=>'<option value="'+o[0]+'"'+(o[0]===restV?' selected':'')+'>Rest: '+o[1]+'</option>').join('')+'</select>';
+    const partners=editingRoutineExIds.filter(x=>x!==id&&editingRoutineSS[id]!=null&&editingRoutineSS[x]===editingRoutineSS[id]).map(x=>(getExercise(x)||{}).name).filter(Boolean);
+    const note=(editingRoutineNotes[id]!==undefined)?editingRoutineNotes[id]:(ex.note||'');
+    panel='<div class="re-panel">'
+      +'<div class="re-row">'+(autoVol?'<span class="small text3">Sets are set by Auto Volume in the active cycle</span>'
+        :'<div style="display:flex;align-items:center;background:var(--bg3);border:1px solid var(--border);border-radius:10px">'+stepBtn(-1,'−')+'<span style="min-width:54px;text-align:center;font-weight:700;font-size:13px">'+nSets+' set'+(nSets!==1?'s':'')+'</span>'+stepBtn(1,'+')+'</div>')
+      +'<div style="display:flex;align-items:center;gap:4px">'+repIn('min',rr.min)+'<span class="small text3">–</span>'+repIn('max',rr.max)+'<span class="small text3">reps</span></div></div>'
+      +'<div class="re-row">'+restSel+'<button class="sort-chip" style="font-size:12px;padding:5px 12px" onclick="toggleRoutineExRIR(\''+id+'\')">Track: '+(meta.useRIR?'RIR':'RPE')+'</button></div>'
+      +'<button type="button" class="btn btn-ghost btn-sm" style="justify-content:flex-start;text-align:left" onclick="openRoutineSupersetSheet(\''+id+'\')">🔗 '+(partners.length?'Superset with '+escHtml(partners.join(', ')):'Superset with other exercises…')+'</button>'
+      +'<input type="text" placeholder="Setup note (seat, pin, cues…)" value="'+escHtml(note)+'" oninput="setRoutineExNote(\''+id+'\',this.value)" style="font-size:13px">'
+      +'<div class="re-row"><button type="button" class="btn btn-ghost btn-sm" onclick="replaceRoutineEx(\''+id+'\')">⇄ Replace</button><button type="button" class="btn btn-danger btn-sm" onclick="removeRoutineExById(\''+id+'\')">✕ Remove</button></div>'
+      +'</div>';
+  }
+  return'<div class="re-card" data-re-id="'+id+'"><div class="re-head" onclick="toggleRoutineExOpen(\''+id+'\')">'
+    +'<div class="re-num">'+(editingRoutineExIds.indexOf(id)+1)+'</div><span class="rd-muscle-dot" style="background:'+(MUSCLE_COLORS[ex.muscle]||'#aaa')+'"></span>'
+    +'<div style="flex:1;min-width:0"><div class="bold" style="font-size:13px;line-height:1.25">'+escHtml(ex.name)+(isExerciseInjured(id)?' <span style="color:var(--red);font-size:11px">🦽 Resting</span>':'')+'</div>'
+    +'<div class="small text2" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+escHtml(summary)+'</div></div>'
+    +'<div class="re-mv"><button type="button" onclick="event.stopPropagation();'+upCall+'"'+(upDis?' disabled':'')+'>▲</button><button type="button" onclick="event.stopPropagation();'+dnCall+'"'+(dnDis?' disabled':'')+'>▼</button></div>'
+    +'<span class="small text3" style="width:14px;text-align:center">'+(open?'⌃':'⌄')+'</span></div>'+panel+'</div>';
+}
+function renderEditRoutineExList(){
+  const list=document.getElementById('edit-routine-ex-list');if(!list)return;
+  normalizeEditingSS();
+  if(!editingRoutineExIds.length){list.innerHTML='<div class="small text2" style="text-align:center;padding:10px 0">No exercises yet. Tap + Add Exercise below.</div>';return;}
+  const r0=state.routines[editingRoutineIdx],units=routineEditUnits();
+  let total=0;const byMuscle={};
+  editingRoutineExIds.forEach(id=>{const ex=getExercise(id);if(!ex)return;const m=editingRoutineMeta[id],n=(m&&m.sets!=null)?m.sets:getRoutineEffectiveSetCount(r0,id);total+=n;byMuscle[ex.muscle||'Other']=(byMuscle[ex.muscle||'Other']||0)+n;});
+  const muscleTxt=Object.keys(byMuscle).sort((a,b)=>byMuscle[b]-byMuscle[a]).map(k=>k+' '+byMuscle[k]).join(' · ');
+  const head='<div class="small text2" style="margin-bottom:4px">'+editingRoutineExIds.length+' exercise'+(editingRoutineExIds.length!==1?'s':'')+' · '+total+' working sets'+(muscleTxt?'<br><span class="text3">'+escHtml(muscleTxt)+'</span>':'')+'</div>';
+  list.innerHTML=head+units.map((u,ui)=>{
+    if(u.length===1)return reCardHtml(u[0],{ui,units,grp:false});
+    const gid=editingRoutineSS[u[0]],col=getSupersetColor(gid);
+    return'<div class="re-block" style="border-left-color:'+col.text+';background:'+col.bg+'">'
+      +'<div style="display:flex;align-items:center;gap:8px;padding:8px 0 2px"><span style="font-weight:700;font-size:12px;color:'+col.text+'">🔗 SUPERSET · '+u.length+' exercises</span><span style="flex:1"></span>'
+      +'<button type="button" class="btn btn-ghost btn-sm" style="font-size:11px;padding:4px 10px" onclick="ungroupRoutineBlock(\''+gid+'\')">Ungroup</button>'
+      +'<div class="re-mv"><button type="button" onclick="moveRoutineExUnit('+ui+',-1)"'+(ui===0?' disabled':'')+'>▲</button><button type="button" onclick="moveRoutineExUnit('+ui+',1)"'+(ui===units.length-1?' disabled':'')+'>▼</button></div></div>'
+      +u.map((id,gi)=>reCardHtml(id,{ui,units,grp:true,gi,glen:u.length})).join('')+'</div>';
   }).join('');
-  initRoutineExDragSort();
-}
-// ── EDIT ROUTINE EXERCISE REORDER (long-press anywhere on a row to drag it) ──
-function initRoutineExDragSort(){
-  const list=document.getElementById('edit-routine-ex-list');
-  initLongPressDragSort(list,'[data-routine-ex-idx]','data-routine-ex-idx','button, input, select',(fromIdx,toIdx)=>{
-    fromIdx=parseInt(fromIdx);toIdx=parseInt(toIdx);
-    const moved=editingRoutineExIds.splice(fromIdx,1)[0];
-    editingRoutineExIds.splice(toIdx,0,moved);
-    renderEditRoutineExList();
-  });
-}
-
-function removeRoutineEx(idx){
-  const id=editingRoutineExIds[idx];
-  editingRoutineExIds.splice(idx,1);
-  if(id&&editingRoutineMeta[id])delete editingRoutineMeta[id];
-  renderEditRoutineExList();
 }
 // ROUTINE EDITOR: SETS + REPS (2026-12-12, user: "I can't edit the amount of sets or the target rep range" in the edit routine screen). Rep range is now an inline min–max
 // pair per exercise (greyed while it's only the borrowed default). A routine has no stored set count — each exercise starts with last session's routine sets — so
@@ -4575,6 +4690,9 @@ function saveEditRoutine(){
   const restTimes={};
   editingRoutineExIds.forEach(id=>{const m=editingRoutineMeta[id];const v=(m&&m.restSecs!=null)?m.restSecs:((oldR.restTimes&&oldR.restTimes[id])||0);if(v>0)restTimes[id]=v;});
   oldR.restTimes=restTimes;
+  editingRoutineExIds.forEach(id=>{if(editingRoutineNotes[id]!==undefined){const ex=getExercise(id),t=editingRoutineNotes[id].trim();if(ex){if(t)ex.note=t;else delete ex.note;}}});
+  if(document.getElementById('edit-routine-pin').checked)oldR.pinned=true;else delete oldR.pinned;
+  routineReplaceId=null;
   save();renderRoutinesList();closeModal('modal-edit-routine');
   openRoutineDetail(editingRoutineIdx);
   checkPriorityReorderAfterEdit(state.routines[editingRoutineIdx].id);
@@ -15619,7 +15737,7 @@ function unusedRemove(){
 function pickerPickExisting(exId){
   const ex=getExercise(exId);if(!ex)return;
   if(pickerDestination==='routine'){
-    if(!editingRoutineExIds.includes(exId))editingRoutineExIds.push(exId);
+    routineEditorAddExercise(exId);
     closeModal('modal-add-exercise');
     renderEditRoutineExList();
   }else if(pickerDestination==='pool'){
@@ -15898,7 +16016,7 @@ function pickerAddExercise(){
   if(pickerState.addMode){pickerAddExerciseInAddMode();return;}
   const resolved=resolveExercise(pickerState.muscle,pickerState.exDef.name,pickerState.equipment,pickerState.position,pickerState.grip,pickerState.isUni,pickerState.modifier,pickerState.attachment,pickerState.customValues,pickerSettings());
   if(pickerDestination==='routine'){
-    if(!editingRoutineExIds.includes(resolved.id))editingRoutineExIds.push(resolved.id);
+    routineEditorAddExercise(resolved.id);
     closeModal('modal-add-exercise');
     renderEditRoutineExList();
   }else if(pickerDestination==='pool'){
