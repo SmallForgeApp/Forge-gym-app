@@ -834,7 +834,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-12.3</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-15.2</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -2141,6 +2141,8 @@ function statusChipHtml(icon,label,color){
   return '<span class="status-chip" style="color:'+color+';background:'+color+'22;border:1px solid '+color+'55">'+icon+' '+label+'</span>';
 }
 const COMPOUND_MUSCLES=['Quads','Hamstrings','Back','Chest','Glutes','Full Body'];
+// 2026-12-15, user: "make the changes needed to the timings" — leg extensions/curls and flys sit under compound MUSCLES but are isolation work, so they no longer get compound rest.
+const ISOLATION_NAME_RE=/\b(extension|curl|fly|flye|raise|pushdown|press ?down|crunch|kickback|abduction|adduction)\b/i;
 // Legacy 'Legs' catalogue names, used only to migrate exercises/history saved before the Quads/Hamstrings split.
 const LEGACY_LEGS_TO_HAMSTRINGS=['Good Morning','Leg Curl','Nordic Curl','Romanian Deadlift'];
 
@@ -2740,7 +2742,8 @@ function load(){
 function getSetRestTime(exId){
   const ex=getExercise(exId);
   if(!ex)return 90;if(ex.bw==='bw')return 60;
-  if(COMPOUND_MUSCLES.includes(ex.muscle))return 150;return 90;
+  if(ex.muscle==='Calves'||ex.muscle==='Tibialis')return 60;
+  if(COMPOUND_MUSCLES.includes(ex.muscle)&&!ISOLATION_NAME_RE.test(ex.name||''))return 120;return 90;
 }
 // A session's duration/doneSets is only trustworthy if it's in the same ballpark as the user's
 // other sessions for this routine. Sessions logged in build < 2026-08-03 could fail to track time
@@ -14639,12 +14642,13 @@ function finishSetSlot(exIdx,setIdx,opts){
     // rotation of the superset and the next." Only changes Auto Routine sessions; other workouts keep
     // their existing 90/150s split and the old "capped at 60s, fires every set" superset behaviour.
     const isAutoSession=isActiveAutoRoutineSession();
-    const isCompound=!!(exDat&&COMPOUND_MUSCLES.includes(exDat.muscle));
+    const isCompound=!!(exDat&&COMPOUND_MUSCLES.includes(exDat.muscle)&&!ISOLATION_NAME_RE.test(exDat.name||''));
     let restSecs=90;
     if(set.type==='warmup')restSecs=45;
     else if(set.type==='dropset'||set.type==='myo')restSecs=45;
     else if(set.type==='failure'||set.type==='1rm')restSecs=180;
-    else if(isCompound)restSecs=isAutoSession?120:150;
+    else if(isCompound)restSecs=120; // 2026-12-15: 120s for compound lifts in every session (was 150s outside Auto Routine); calves/tibialis 60s; other isolation 90s
+    else if(exDat&&(exDat.muscle==='Calves'||exDat.muscle==='Tibialis'))restSecs=60;
     if(ex.restSecs>0&&(!set.type||set.type==='normal'))restSecs=ex.restSecs; // custom rest from the routine editor
     let fireTimer=true;
     if(ex.supersetGroup!=null){
@@ -19439,6 +19443,9 @@ function downloadRoutineExport(routines,filenameLabel){
     routines:routines.map(r=>{
       const out={name:r.name,desc:r.desc||'',exerciseIds:[...(r.exerciseIds||[])],repRanges:{...(r.repRanges||{})},rirModes:{...(r.rirModes||{})}};
       if(r.supersetGroups)out.supersetGroups=[...r.supersetGroups];
+      // 2026-12-15, user: rest times weren't coming out in the routine export — now exported with set counts (keyed by exercise id, remapped on import)
+      if(r.restTimes&&Object.keys(r.restTimes).length)out.restTimes={...r.restTimes};
+      if(r.setCounts&&Object.keys(r.setCounts).length)out.setCounts={...r.setCounts};
       return out;
     }),
     exercises:exercises.map(e=>({...e}))
@@ -19497,6 +19504,7 @@ function importRoutinesFromData(data){
     Object.keys(rData.rirModes||{}).forEach(oldId=>{if(idMap[oldId])newRirModes[idMap[oldId]]=rData.rirModes[oldId];});
     const newRoutine={id:uid(),name,desc:rData.desc||'',exerciseIds:newExerciseIds,repRanges:newRepRanges,rirModes:newRirModes};
     if(rData.supersetGroups)newRoutine.supersetGroups=[...rData.supersetGroups];
+    ['restTimes','setCounts'].forEach(k=>{const m={};Object.keys(rData[k]||{}).forEach(oldId=>{if(idMap[oldId])m[idMap[oldId]]=rData[k][oldId];});if(Object.keys(m).length)newRoutine[k]=m;});
     state.routines.push(newRoutine);
     importedCount++;
   });
