@@ -834,7 +834,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-15.2</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-16.1</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -1156,7 +1156,6 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
     </div>
   </div>
 </div>
-</div>
 
 <!-- Workout muscle-volume sheet (2026-09-20) -->
 <div class="modal-overlay" id="modal-workout-volume">
@@ -1296,22 +1295,6 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
     </div>
     <div class="modal-actions">
       <button class="btn btn-primary flex-1" onclick="closeModal('modal-manage-equipment')">Done</button>
-    </div>
-  </div>
-</div>
-<div class="modal-overlay" id="modal-rep-range">
-  <div class="modal"><div class="modal-handle"></div><div class="modal-title">Target Rep Range</div>
-    <div class="modal-body">
-      <div class="small text2" style="margin-bottom:12px">Used to suggest whether to add a rep or add weight next session.</div>
-      <div class="small" id="rep-range-hint" style="display:none;margin-bottom:10px;padding:8px 10px;background:var(--bg3);border-radius:8px;color:var(--accent2)">Showing the default from another routine &mdash; save to make it explicit here, or clear to opt this routine out.</div>
-      <div style="display:flex;gap:10px;align-items:center">
-        <div style="flex:1"><div class="input-label">Min</div><input type="number" inputmode="numeric" id="rep-range-min" placeholder="e.g. 8"/></div>
-        <div style="flex:1"><div class="input-label">Max</div><input type="number" inputmode="numeric" id="rep-range-max" placeholder="e.g. 12"/></div>
-      </div>
-    </div>
-    <div class="modal-actions">
-      <button class="btn btn-ghost flex-1" onclick="clearRepRangeEditor()">Clear</button>
-      <button class="btn btn-primary flex-1" onclick="saveRepRangeEditor()">Save</button>
     </div>
   </div>
 </div>
@@ -3943,7 +3926,6 @@ function uiIcon(name, size, color){
 let editingRoutineIdx=null;
 let editingRoutineExIds=[];
 let editingRoutineMeta={};
-let repRangeEditingExId=null;
 let viewingMesoIdx=null;
 let addingMesoForRoutineIdx=null;
 let activeDropdownBtn=null;
@@ -4469,7 +4451,10 @@ function routineEditorAddExercise(exId){
       return;
     }
   }
-  if(!editingRoutineExIds.includes(exId)){editingRoutineExIds.push(exId);editingRoutineOpenId=exId;}
+  if(!editingRoutineExIds.includes(exId)){
+    editingRoutineExIds.push(exId);editingRoutineOpenId=exId;
+    setTimeout(()=>{const el=document.querySelector('[data-re-id="'+exId+'"]');if(el)el.scrollIntoView({block:'center',behavior:'smooth'});},400);
+  }
 }
 function openRoutineSupersetSheet(id){
   ssSheetFor=id;const g=editingRoutineSS[id];
@@ -4505,7 +4490,7 @@ function reCardHtml(id,c){
   const ex=getExercise(id);if(!ex)return'';
   const r0=state.routines[editingRoutineIdx];
   const meta=editingRoutineMeta[id]||(editingRoutineMeta[id]={repRange:null,useRIR:false,repRangeExplicit:false});
-  const autoVol=routineUsesAutoVolume(r0);
+  const autoVol=(c.autoVol!=null)?c.autoVol:routineUsesAutoVolume(r0);
   const nSets=(meta.sets!=null)?meta.sets:getRoutineEffectiveSetCount(r0,id);
   const rr=meta.repRange||{},restV=meta.restSecs||0,open=editingRoutineOpenId===id;
   const fmtRest=v=>v?(v>=60?Math.floor(v/60)+':'+String(v%60).padStart(2,'0'):v+'s'):'Auto';
@@ -4544,19 +4529,19 @@ function renderEditRoutineExList(){
   const list=document.getElementById('edit-routine-ex-list');if(!list)return;
   normalizeEditingSS();
   if(!editingRoutineExIds.length){list.innerHTML='<div class="small text2" style="text-align:center;padding:10px 0">No exercises yet. Tap + Add Exercise below.</div>';return;}
-  const r0=state.routines[editingRoutineIdx],units=routineEditUnits();
+  const r0=state.routines[editingRoutineIdx],units=routineEditUnits(),av=routineUsesAutoVolume(r0);
   let total=0;const byMuscle={};
   editingRoutineExIds.forEach(id=>{const ex=getExercise(id);if(!ex)return;const m=editingRoutineMeta[id],n=(m&&m.sets!=null)?m.sets:getRoutineEffectiveSetCount(r0,id);total+=n;byMuscle[ex.muscle||'Other']=(byMuscle[ex.muscle||'Other']||0)+n;});
   const muscleTxt=Object.keys(byMuscle).sort((a,b)=>byMuscle[b]-byMuscle[a]).map(k=>k+' '+byMuscle[k]).join(' · ');
   const head='<div class="small text2" style="margin-bottom:4px">'+editingRoutineExIds.length+' exercise'+(editingRoutineExIds.length!==1?'s':'')+' · '+total+' working sets'+(muscleTxt?'<br><span class="text3">'+escHtml(muscleTxt)+'</span>':'')+'</div>';
   list.innerHTML=head+units.map((u,ui)=>{
-    if(u.length===1)return reCardHtml(u[0],{ui,units,grp:false});
+    if(u.length===1)return reCardHtml(u[0],{ui,units,grp:false,autoVol:av});
     const gid=editingRoutineSS[u[0]],col=getSupersetColor(gid);
     return'<div class="re-block" style="border-left-color:'+col.text+';background:'+col.bg+'">'
       +'<div style="display:flex;align-items:center;gap:8px;padding:8px 0 2px"><span style="font-weight:700;font-size:12px;color:'+col.text+'">🔗 SUPERSET · '+u.length+' exercises</span><span style="flex:1"></span>'
       +'<button type="button" class="btn btn-ghost btn-sm" style="font-size:11px;padding:4px 10px" onclick="ungroupRoutineBlock(\''+gid+'\')">Ungroup</button>'
       +'<div class="re-mv"><button type="button" onclick="moveRoutineExUnit('+ui+',-1)"'+(ui===0?' disabled':'')+'>▲</button><button type="button" onclick="moveRoutineExUnit('+ui+',1)"'+(ui===units.length-1?' disabled':'')+'>▼</button></div></div>'
-      +u.map((id,gi)=>reCardHtml(id,{ui,units,grp:true,gi,glen:u.length})).join('')+'</div>';
+      +u.map((id,gi)=>reCardHtml(id,{ui,units,grp:true,gi,glen:u.length,autoVol:av})).join('')+'</div>';
   }).join('');
 }
 // ROUTINE EDITOR: SETS + REPS (2026-12-12, user: "I can't edit the amount of sets or the target rep range" in the edit routine screen). Rep range is now an inline min–max
@@ -4620,49 +4605,9 @@ function normalizeEditingSS(){
     i=j+1;
   }
 }
-function toggleRoutineExLink(idx){
-  const ids=editingRoutineExIds;if(idx<0||idx>=ids.length-1)return;
-  const a=ids[idx],b=ids[idx+1],ss=editingRoutineSS;
-  if(ss[a]!=null&&ss[a]===ss[b]){
-    const g=ss[a],ng=uid();
-    for(let k=idx+1;k<ids.length&&ss[ids[k]]===g;k++)ss[ids[k]]=ng;
-  }else{
-    const ga=ss[a],gb=ss[b],g=ga||gb||uid();
-    Object.keys(ss).forEach(k=>{if((ga&&ss[k]===ga)||(gb&&ss[k]===gb))ss[k]=g;});
-    ss[a]=g;ss[b]=g;
-  }
-  renderEditRoutineExList();
-}
 function setRoutineExRest(id,v){
   if(!editingRoutineMeta[id])editingRoutineMeta[id]={repRange:null,useRIR:false,repRangeExplicit:false};
   editingRoutineMeta[id].restSecs=parseInt(v)||0;
-}
-function openRepRangeEditor(exId){
-  repRangeEditingExId=exId;
-  const m=editingRoutineMeta[exId]||{repRange:null,repRangeExplicit:false};
-  document.getElementById('rep-range-min').value=(m.repRange&&m.repRange.min)||'';
-  document.getElementById('rep-range-max').value=(m.repRange&&m.repRange.max)||'';
-  const hint=document.getElementById('rep-range-hint');
-  if(hint)hint.style.display=(m.repRange&&!m.repRangeExplicit)?'block':'none';
-  openModal('modal-rep-range');
-}
-function saveRepRangeEditor(){
-  const id=repRangeEditingExId;if(!id)return;
-  const min=parseInt(document.getElementById('rep-range-min').value)||null;
-  const max=parseInt(document.getElementById('rep-range-max').value)||null;
-  if(!editingRoutineMeta[id])editingRoutineMeta[id]={repRange:null,useRIR:false,repRangeExplicit:false};
-  editingRoutineMeta[id].repRange=(min||max)?{min:min||max,max:max||min}:null;
-  editingRoutineMeta[id].repRangeExplicit=true;
-  closeModal('modal-rep-range');
-  renderEditRoutineExList();
-}
-function clearRepRangeEditor(){
-  const id=repRangeEditingExId;if(!id)return;
-  if(!editingRoutineMeta[id])editingRoutineMeta[id]={repRange:null,useRIR:false,repRangeExplicit:false};
-  editingRoutineMeta[id].repRange=null;
-  editingRoutineMeta[id].repRangeExplicit=true;
-  closeModal('modal-rep-range');
-  renderEditRoutineExList();
 }
 function toggleRoutineExRIR(id){
   if(!editingRoutineMeta[id])editingRoutineMeta[id]={repRange:null,useRIR:false};
@@ -14637,10 +14582,9 @@ function finishSetSlot(exIdx,setIdx,opts){
   if(!(opts.chainComplete&&ex.supersetGroup!=null)){
     const exId=ex.exId;
     const exDat=getExercise(exId);
-    // AUTO ROUTINE REST TIMING (2026-09-21, user's explicit request): "90 seconds for non-compounds, 2
-    // minutes for compounds, and no timer between exercises within a superset \u2014 only between one
-    // rotation of the superset and the next." Only changes Auto Routine sessions; other workouts keep
-    // their existing 90/150s split and the old "capped at 60s, fires every set" superset behaviour.
+    // REST TIMING. Auto Routine rule of 2026-09-21 (user's explicit request), extended to EVERY workout on 2026-12-11 ("No rest between supersets only between a
+    // round of supersets"): no timer between exercises inside a superset — only once the round is complete. Defaults (2026-12-15): 120s compounds, 90s other
+    // isolation work, 60s calves/tibialis. A custom rest from the routine editor (ex.restSecs) replaces the working-set default; a round rests for the longest custom time in its group.
     const isAutoSession=isActiveAutoRoutineSession();
     const isCompound=!!(exDat&&COMPOUND_MUSCLES.includes(exDat.muscle)&&!ISOLATION_NAME_RE.test(exDat.name||''));
     let restSecs=90;
@@ -19409,7 +19353,9 @@ function importBackup(file){
   reader.onload=(e)=>{
     try{
       const data=JSON.parse(e.target.result);
-      if(!data.exercises||!data.routines){alert('This doesn\'t look like a valid FORGE backup file.');return;}
+      // 2026-12-15, user: "This backup would take away my current history" — a routines export also has exercises+routines keys, so it used to pass this check and replace ALL data.
+      if(data.forgeExport==='routines'){alert('This is a routines file, not a full backup. Restoring it would wipe your history. Use the routine import instead.');return;}
+      if(!data.exercises||!data.routines||!Array.isArray(data.history)){alert('This doesn\'t look like a valid FORGE backup file.');return;}
       if(!confirm('This will replace ALL current data with the backup. Continue?'))return;
       state=data;
       save();
@@ -19497,13 +19443,15 @@ function importRoutinesFromData(data){
       name=candidate;
     }
     existingNames.add(name);
-    const newExerciseIds=(rData.exerciseIds||[]).map(oldId=>idMap[oldId]).filter(Boolean);
+    const keepIdx=[],newExerciseIds=[]; // keepIdx: positions that matched, so supersetGroups stays aligned with the kept exercises
+    (rData.exerciseIds||[]).forEach((oldId,i)=>{if(idMap[oldId]){newExerciseIds.push(idMap[oldId]);keepIdx.push(i);}});
     const newRepRanges={};
     Object.keys(rData.repRanges||{}).forEach(oldId=>{if(idMap[oldId])newRepRanges[idMap[oldId]]=rData.repRanges[oldId];});
     const newRirModes={};
     Object.keys(rData.rirModes||{}).forEach(oldId=>{if(idMap[oldId])newRirModes[idMap[oldId]]=rData.rirModes[oldId];});
     const newRoutine={id:uid(),name,desc:rData.desc||'',exerciseIds:newExerciseIds,repRanges:newRepRanges,rirModes:newRirModes};
-    if(rData.supersetGroups)newRoutine.supersetGroups=[...rData.supersetGroups];
+    if(rData.supersetGroups)newRoutine.supersetGroups=keepIdx.map(i=>rData.supersetGroups[i]||null);
+    if(newRoutine.supersetGroups){const cnt={};newRoutine.supersetGroups.forEach(g=>{if(g!=null)cnt[g]=(cnt[g]||0)+1;});newRoutine.supersetGroups=newRoutine.supersetGroups.map(g=>(g!=null&&cnt[g]>1)?g:null);} // a group left with one member is no superset
     ['restTimes','setCounts'].forEach(k=>{const m={};Object.keys(rData[k]||{}).forEach(oldId=>{if(idMap[oldId])m[idMap[oldId]]=rData[k][oldId];});if(Object.keys(m).length)newRoutine[k]=m;});
     state.routines.push(newRoutine);
     importedCount++;
