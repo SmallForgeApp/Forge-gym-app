@@ -693,6 +693,11 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       <span class="settings-group-chevron" id="settings-group-chevron-training">▸</span>
     </div>
     <div id="settings-group-body-training" class="settings-group-body" style="display:none">
+      <div class="section-label">Rest Timer Defaults</div>
+      <div style="padding:0 16px 8px">
+        <div class="small text2" style="margin-bottom:8px;line-height:1.5">How long the rest timer runs after a set. A routine, or an individual exercise (Exercises &rarr; Edit), can set its own time and overrides these.</div>
+        <div id="rest-defaults-body"></div>
+      </div>
       <div class="section-label" style="display:flex;align-items:center;justify-content:space-between;cursor:pointer" onclick="event.stopPropagation();toggleVolumeLandmarksSection()">
         <span>Volume Landmarks</span>
         <span id="vl-section-chevron" style="font-size:11px;color:var(--text3)">▸</span>
@@ -834,7 +839,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-16.1</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-17.1</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -913,6 +918,8 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       <div class="input-label">Routine Name</div><input id="edit-routine-name" placeholder="e.g. Push Day"/>
       <div class="input-label mt12">Description</div><input id="edit-routine-desc" placeholder="optional"/>
       <label style="display:flex;align-items:center;gap:10px;margin-top:14px;cursor:pointer"><input type="checkbox" id="edit-routine-pin" style="width:20px;height:20px;flex-shrink:0;accent-color:var(--accent)"><span class="small text2">Show on Home screen (one-tap start)</span></label>
+      <div class="input-label mt16">Rest between sets (whole routine)</div>
+      <select id="edit-routine-rest" onchange="renderEditRoutineExList()"></select>
       <div class="input-label mt16">Exercises</div>
       <div id="edit-routine-ex-list" style="margin-bottom:10px"></div>
       <button class="btn btn-ghost btn-full" onclick="routineReplaceId=null;openAddExerciseModal('routine')">＋ Add Exercise</button>
@@ -1263,6 +1270,8 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       <select id="new-ex-bw"><option value="no">External weight (kg + reps)</option><option value="bw">Bodyweight only (reps)</option><option value="bwplus">Bodyweight + added weight</option></select>
       <div class="input-label mt12">Notes / Machine Settings</div>
       <textarea id="new-ex-note" placeholder="Seat height, form cues, tips..."></textarea>
+      <div class="input-label mt12">Rest between sets</div>
+      <select id="new-ex-rest"></select>
       <div class="input-label mt12">Modifier (optional)</div>
       <input id="new-ex-modifier" placeholder="e.g. while holding a banana, ankle weights"/>
       <div class="input-label mt12" style="display:flex;align-items:center;gap:8px">
@@ -2722,11 +2731,62 @@ function load(){
 // real average is expressed as seconds-per-SET rather than a fixed per-routine total, it already
 // self-adjusts when a routine gains or loses sets/exercises — more predicted sets simply scales
 // the real per-set average up or down.
-function getSetRestTime(exId){
-  const ex=getExercise(exId);
-  if(!ex)return 90;if(ex.bw==='bw')return 60;
-  if(ex.muscle==='Calves'||ex.muscle==='Tibialis')return 60;
-  if(COMPOUND_MUSCLES.includes(ex.muscle)&&!ISOLATION_NAME_RE.test(ex.name||''))return 120;return 90;
+// ── REST TIMES (2026-12-16, user: "more focus on the rest times — customising individual exercises, routines, and the default for each type of exercise") ──
+// Working sets, most specific first: (1) the exercise inside a routine (routine editor → r.restTimes → wex.restSecs) → (2) the routine itself (r.restSecs → wex.restRoutineSecs)
+// → (3) the exercise's own time (Exercises → Edit → ex.restSecs) → (4) your default for its type (Settings → state.restDefaults) → (5) the built-in default below.
+// Warm-up, drop/myo and failure/1RM sets only ever use their type default.
+const REST_BUILTIN={compound:120,isolation:90,calves:60,warmup:45,dropset:45,failure:180};
+const REST_KIND_LABELS=[['compound','Compound lifts'],['isolation','Isolation exercises'],['calves','Calves & tibialis'],['warmup','Warm-up sets'],['dropset','Drop / myo sets'],['failure','Failure / 1RM sets']];
+const REST_CHOICES=[15,20,30,45,60,75,90,105,120,150,180,210,240,300,360,420,480,600];
+function fmtRestSecs(v){return v<60?v+'s':Math.floor(v/60)+':'+String(v%60).padStart(2,'0');}
+function getRestDefaults(){return Object.assign({},REST_BUILTIN,state.restDefaults||{});}
+function restKindFor(exData,set){
+  const t=set&&set.type;
+  if(t==='warmup')return'warmup';
+  if(t==='dropset'||t==='myo')return'dropset';
+  if(t==='failure'||t==='1rm')return'failure';
+  if(exData&&COMPOUND_MUSCLES.includes(exData.muscle)&&!ISOLATION_NAME_RE.test(exData.name||''))return'compound';
+  if(exData&&(exData.muscle==='Calves'||exData.muscle==='Tibialis'))return'calves';
+  return'isolation';
+}
+function resolveRestSecs(exData,set,wex){
+  const kind=restKindFor(exData,set);
+  if(kind==='compound'||kind==='isolation'||kind==='calves'){
+    if(wex&&wex.restSecs>0)return wex.restSecs;
+    if(wex&&wex.restRoutineSecs>0)return wex.restRoutineSecs;
+    if(exData&&exData.restSecs>0)return exData.restSecs;
+  }
+  return getRestDefaults()[kind];
+}
+function restCustomFor(wex){ // a superset round rests for the longest time somebody actually customised
+  const e=getExercise(wex.exId);
+  return (wex.restSecs>0&&wex.restSecs)||(wex.restRoutineSecs>0&&wex.restRoutineSecs)||(e&&e.restSecs>0&&e.restSecs)||0;
+}
+function restOptionsHtml(selected,autoLabel,prefix){
+  prefix=prefix||'';
+  const vals=REST_CHOICES.slice();if(selected&&!vals.includes(selected)){vals.push(selected);vals.sort((a,b)=>a-b);}
+  return(autoLabel!=null?'<option value="0"'+(!selected?' selected':'')+'>'+autoLabel+'</option>':'')+vals.map(v=>'<option value="'+v+'"'+(v===selected?' selected':'')+'>'+prefix+fmtRestSecs(v)+'</option>').join('');
+}
+function getSetRestTime(exId,routineId){ // estimate only: the rest after a normal working set
+  const ex=getExercise(exId);if(!ex)return getRestDefaults().isolation;
+  const r=routineId?state.routines.find(x=>x.id===routineId):null;
+  return resolveRestSecs(ex,{type:'normal'},{restSecs:r&&r.restTimes&&r.restTimes[exId],restRoutineSecs:r&&r.restSecs});
+}
+function renderRestDefaultsSettings(){
+  const box=document.getElementById('rest-defaults-body');if(!box)return;
+  const d=getRestDefaults();
+  box.innerHTML=REST_KIND_LABELS.map(k=>'<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--border)"><span style="font-size:14px">'+k[1]+'</span>'
+    +'<select onchange="setRestDefault(\''+k[0]+'\',this.value)" style="width:auto;height:auto;padding:6px 10px;font-size:13px">'+restOptionsHtml(d[k[0]],null)+'</select></div>').join('')
+    +'<button type="button" class="btn btn-ghost btn-sm" style="margin-top:10px" onclick="resetRestDefaults()">Reset to defaults</button>';
+}
+function setRestDefault(kind,v){
+  const n=parseInt(v)||0;state.restDefaults=state.restDefaults||{};
+  if(!n||n===REST_BUILTIN[kind])delete state.restDefaults[kind];else state.restDefaults[kind]=n;
+  if(!Object.keys(state.restDefaults).length)delete state.restDefaults;
+  save();renderRestDefaultsSettings();
+}
+function resetRestDefaults(){
+  forgeConfirm('Reset rest times?','Every default rest time goes back to FORGE\u2019s built-in value. Times set on routines and individual exercises aren\u2019t touched.',()=>{delete state.restDefaults;save();renderRestDefaultsSettings();},{okLabel:'Reset'});
 }
 // A session's duration/doneSets is only trustworthy if it's in the same ballpark as the user's
 // other sessions for this routine. Sessions logged in build < 2026-08-03 could fail to track time
@@ -2788,7 +2848,7 @@ function estimateSecondsForSets(totalSets,exerciseIds,routineId){
   (exerciseIds||[]).forEach(exId=>{
     let sc=3;
     sc=getLastLoggedSetCount(exId,3);
-    t+=sc*45+(sc-1)*getSetRestTime(exId)+60;
+    t+=sc*45+(sc-1)*getSetRestTime(exId,routineId)+60;
   });
   return{sec:t,isFloor:true};
 }
@@ -3183,7 +3243,7 @@ function switchTab(tab){
   if(tab==='review')renderReview();
   if(tab==='mesocycles')renderMesocycles();
   if(tab==='measurements')renderMeasurementsTab();
-  if(tab==='settings'){buildPlateInventoryUI();buildVolumeLandmarksUI();initGoogleSync();initSettingsGroups();}
+  if(tab==='settings'){buildPlateInventoryUI();renderRestDefaultsSettings();buildVolumeLandmarksUI();initGoogleSync();initSettingsGroups();}
 }
 // ── PHYSIO & STRETCHING ──
 // Built 2026-08-27 per user's explicit request: physio/mobility work needed a home in FORGE, but
@@ -4385,6 +4445,7 @@ function openEditRoutineModal(){
   };
   editingRoutineOpenId=null;editingRoutineNotes={};routineReplaceId=null;
   document.getElementById('edit-routine-pin').checked=!!r.pinned;
+  document.getElementById('edit-routine-rest').innerHTML=restOptionsHtml(r.restSecs||0,'Use my defaults (by exercise type)');
   renderEditRoutineExList();
   editingRoutineSnap=routineEditSnapshot();
   openModal('modal-edit-routine');
@@ -4396,12 +4457,14 @@ function openEditRoutineModal(){
 // always kept adjacent (applyRoutineSuperset pulls the chosen exercises together). Edits only commit on Save; Cancel asks first if anything changed.
 var editingRoutineOpenId=null,editingRoutineNotes={},routineReplaceId=null,editingRoutineSnap='',ssSheetFor=null,ssSheetSel=null;
 function routineEditSnapshot(){
-  return JSON.stringify([document.getElementById('edit-routine-name').value,document.getElementById('edit-routine-desc').value,document.getElementById('edit-routine-pin').checked,editingRoutineExIds,editingRoutineSS,editingRoutineMeta,editingRoutineNotes]);
+  return JSON.stringify([document.getElementById('edit-routine-name').value,document.getElementById('edit-routine-desc').value,document.getElementById('edit-routine-pin').checked,document.getElementById('edit-routine-rest').value,editingRoutineExIds,editingRoutineSS,editingRoutineMeta,editingRoutineNotes]);
 }
-function cancelEditRoutine(){
-  if(routineEditSnapshot()===editingRoutineSnap){routineReplaceId=null;closeModal('modal-edit-routine');return;}
+function routineEditGuardOk(){ // true when it is safe to close the editor; otherwise asks first and returns false
+  if(routineEditSnapshot()===editingRoutineSnap)return true;
   forgeConfirm('Discard changes?','You have unsaved edits to this routine.',()=>{routineReplaceId=null;closeModal('modal-edit-routine');},{okLabel:'Discard',cancelLabel:'Keep editing'});
+  return false;
 }
+function cancelEditRoutine(){if(routineEditGuardOk()){routineReplaceId=null;closeModal('modal-edit-routine');}}
 function routineEditUnits(){
   const units=[];
   editingRoutineExIds.forEach(id=>{
@@ -4493,9 +4556,11 @@ function reCardHtml(id,c){
   const autoVol=(c.autoVol!=null)?c.autoVol:routineUsesAutoVolume(r0);
   const nSets=(meta.sets!=null)?meta.sets:getRoutineEffectiveSetCount(r0,id);
   const rr=meta.repRange||{},restV=meta.restSecs||0,open=editingRoutineOpenId===id;
+  const routineRestLive=parseInt((document.getElementById('edit-routine-rest')||{}).value)||0;
+  const inh=routineRestLive>0?routineRestLive:resolveRestSecs(ex,{type:'normal'},null); // what "Auto" means for this exercise right now
   const fmtRest=v=>v?(v>=60?Math.floor(v/60)+':'+String(v%60).padStart(2,'0'):v+'s'):'Auto';
   const repTxt=rr.min?(rr.min+(rr.max&&rr.max!==rr.min?'–'+rr.max:'')+' reps'):'no rep range';
-  const summary=[autoVol?'Auto sets':nSets+' set'+(nSets!==1?'s':''),repTxt,'Rest '+fmtRest(restV),meta.useRIR?'RIR':'RPE'].join(' · ');
+  const summary=[autoVol?'Auto sets':nSets+' set'+(nSets!==1?'s':''),repTxt,'Rest '+(restV?fmtRestSecs(restV):fmtRestSecs(inh)+' auto'),meta.useRIR?'RIR':'RPE'].join(' · ');
   const upCall=c.grp?'moveRoutineExInGroup(\''+id+'\',-1)':'moveRoutineExUnit('+c.ui+',-1)';
   const dnCall=c.grp?'moveRoutineExInGroup(\''+id+'\',1)':'moveRoutineExUnit('+c.ui+',1)';
   const upDis=c.grp?c.gi===0:c.ui===0,dnDis=c.grp?c.gi===c.glen-1:c.ui===c.units.length-1;
@@ -4503,9 +4568,7 @@ function reCardHtml(id,c){
   if(open){
     const stepBtn=(d,t)=>'<button type="button" class="btn btn-ghost btn-sm" style="padding:2px 12px;font-size:17px;line-height:1.1;border:none" onclick="stepRoutineExSets(\''+id+'\','+d+')">'+t+'</button>';
     const repIn=(k,v)=>'<input type="number" inputmode="numeric" min="1" max="99" value="'+(v||'')+'" placeholder="–" onchange="setRoutineExRep(\''+id+'\',\''+k+'\',this.value)" style="width:44px;height:32px;padding:0 2px;text-align:center;font-size:13px;font-weight:700;color:'+(meta.repRangeExplicit?'var(--text)':'var(--text3)')+';border-radius:8px">';
-    const restOpts=[[0,'Auto'],[30,'30s'],[45,'45s'],[60,'60s'],[75,'75s'],[90,'90s'],[120,'2:00'],[150,'2:30'],[180,'3:00'],[240,'4:00'],[300,'5:00']];
-    if(restV&&!restOpts.some(o=>o[0]===restV))restOpts.push([restV,restV+'s']);
-    const restSel='<select onchange="setRoutineExRest(\''+id+'\',this.value)" style="font-size:12px;padding:5px 10px;height:auto;width:auto;border-radius:999px;background:var(--bg3);border:1px solid var(--border);color:var(--text2)">'+restOpts.map(o=>'<option value="'+o[0]+'"'+(o[0]===restV?' selected':'')+'>Rest: '+o[1]+'</option>').join('')+'</select>';
+    const restSel='<select onchange="setRoutineExRest(\''+id+'\',this.value)" style="font-size:12px;padding:5px 10px;height:auto;width:auto;border-radius:999px;background:var(--bg3);border:1px solid var(--border);color:var(--text2)">'+restOptionsHtml(restV,'Rest: Auto ('+fmtRestSecs(inh)+')','Rest: ')+'</select>';
     const partners=editingRoutineExIds.filter(x=>x!==id&&editingRoutineSS[id]!=null&&editingRoutineSS[x]===editingRoutineSS[id]).map(x=>(getExercise(x)||{}).name).filter(Boolean);
     const note=(editingRoutineNotes[id]!==undefined)?editingRoutineNotes[id]:(ex.note||'');
     panel='<div class="re-panel">'
@@ -4640,6 +4703,8 @@ function saveEditRoutine(){
   oldR.restTimes=restTimes;
   editingRoutineExIds.forEach(id=>{if(editingRoutineNotes[id]!==undefined){const ex=getExercise(id),t=editingRoutineNotes[id].trim();if(ex){if(t)ex.note=t;else delete ex.note;}}});
   if(document.getElementById('edit-routine-pin').checked)oldR.pinned=true;else delete oldR.pinned;
+  const routineRest=parseInt(document.getElementById('edit-routine-rest').value)||0;
+  if(routineRest)oldR.restSecs=routineRest;else delete oldR.restSecs;
   routineReplaceId=null;
   save();renderRoutinesList();closeModal('modal-edit-routine');
   openRoutineDetail(editingRoutineIdx);
@@ -9733,7 +9798,7 @@ function buildRoutineSeedPlan(routineIdx,commit){
           sets=sets.map(s=>({...s,rpe:useRIRForAuto?aimRIR:(10-aimRIR)}));
         }
       }
-      return{exId:id,sets,supersetGroup:sg,repRange:repRangeForAuto,useRIR:useRIRForAuto,autoVolumeSkipped:targetCount===0,restSecs:(r.restTimes&&r.restTimes[id])||undefined};
+      return{exId:id,sets,supersetGroup:sg,repRange:repRangeForAuto,useRIR:useRIRForAuto,autoVolumeSkipped:targetCount===0,restSecs:(r.restTimes&&r.restTimes[id])||undefined,restRoutineSecs:r.restSecs||undefined};
     }
     const prevRaw=getLastSets(id,r.id);
     // Sets logged as "This Workout Only" (routineSet===false, see addSet's split pill) never
@@ -9823,7 +9888,7 @@ function buildRoutineSeedPlan(routineIdx,commit){
         sets=sets.map(s=>(!s.type||s.type==='normal')?{...s,rpe:useRIR?aimRIR:(10-aimRIR)}:s);
       }
     }
-    return{exId:id,sets,supersetGroup:sg,repRange,useRIR,restSecs:(r.restTimes&&r.restTimes[id])||undefined};
+    return{exId:id,sets,supersetGroup:sg,repRange,useRIR,restSecs:(r.restTimes&&r.restTimes[id])||undefined,restRoutineSecs:r.restSecs||undefined};
   }).filter(Boolean);
   // Auto Volume Distribution summary line (2026-08-20) — same visibility spirit as the priority
   // ramp progress note below: explain the numbers rather than leaving them unexplained.
@@ -14584,16 +14649,10 @@ function finishSetSlot(exIdx,setIdx,opts){
     const exDat=getExercise(exId);
     // REST TIMING. Auto Routine rule of 2026-09-21 (user's explicit request), extended to EVERY workout on 2026-12-11 ("No rest between supersets only between a
     // round of supersets"): no timer between exercises inside a superset — only once the round is complete. Defaults (2026-12-15): 120s compounds, 90s other
-    // isolation work, 60s calves/tibialis. A custom rest from the routine editor (ex.restSecs) replaces the working-set default; a round rests for the longest custom time in its group.
+    // isolation work, 60s calves/tibialis — all editable in Settings. A custom rest (routine exercise → routine → the exercise's own) replaces the default for working sets; a round rests for the longest custom time in its group.
     const isAutoSession=isActiveAutoRoutineSession();
     const isCompound=!!(exDat&&COMPOUND_MUSCLES.includes(exDat.muscle)&&!ISOLATION_NAME_RE.test(exDat.name||''));
-    let restSecs=90;
-    if(set.type==='warmup')restSecs=45;
-    else if(set.type==='dropset'||set.type==='myo')restSecs=45;
-    else if(set.type==='failure'||set.type==='1rm')restSecs=180;
-    else if(isCompound)restSecs=120; // 2026-12-15: 120s for compound lifts in every session (was 150s outside Auto Routine); calves/tibialis 60s; other isolation 90s
-    else if(exDat&&(exDat.muscle==='Calves'||exDat.muscle==='Tibialis'))restSecs=60;
-    if(ex.restSecs>0&&(!set.type||set.type==='normal'))restSecs=ex.restSecs; // custom rest from the routine editor
+    let restSecs=resolveRestSecs(exDat,set,ex); // routine exercise → routine → the exercise's own time → your default for its type (see REST TIMES)
     let fireTimer=true;
     if(ex.supersetGroup!=null){
       // 2026-12-11 (user: "No rest between supersets only between a round of supersets"): in EVERY workout, not just Auto Routine, the rest timer starts only once the
@@ -14606,7 +14665,7 @@ function finishSetSlot(exIdx,setIdx,opts){
       });
       fireTimer=!roundOpen;
       if(fireTimer&&groupIdxs&&(!set.type||set.type==='normal')){
-        const ov=groupIdxs.map(gi=>activeWorkout.exercises[gi]).filter(e=>e&&e.restSecs>0).map(e=>e.restSecs);
+        const ov=groupIdxs.map(gi=>activeWorkout.exercises[gi]).filter(Boolean).map(restCustomFor).filter(v=>v>0);
         if(ov.length)restSecs=Math.max(...ov);
       }
     }
@@ -15472,7 +15531,7 @@ function renderPickerSourceTabs(){
   el.innerHTML=tabs.map(t=>'<button type="button" class="sort-chip'+(cur===t[0]?' active':'')+'" onclick="setPickerSource(\''+t[0]+'\')">'+t[1]+(t[2]!=null?' <span style="opacity:.7">'+t[2]+'</span>':'')+'</button>').join('');
 }
 function setPickerSource(src){
-  pickerState.source=src;pickerState.muscle=null;pickerState.step=0;pickerState.searchQuery='';pickerState.mineHidden=false;
+  pickerState.source=src;pickerState.muscle=null;pickerState.step=0;pickerState.searchQuery='';pickerState.mineHidden=false;pickerState.mineEdit=false;
   const inp=document.getElementById('picker-search-input');if(inp)inp.value='';
   renderPickerStep();
 }
@@ -15570,9 +15629,9 @@ function renderPickerMineFlat(list,titleEl){
     return;
   }
   titleEl.textContent='My exercises';
-  const addRow=document.createElement('div');addRow.style.cssText='padding:10px 16px 4px';
-  addRow.innerHTML='<button type="button" class="btn btn-ghost btn-full" style="border-style:dashed;font-size:13px">＋ New exercise</button>';
-  addRow.querySelector('button').onclick=()=>startPickerAddMode('mine');
+  const addRow=document.createElement('div');addRow.style.cssText='padding:10px 16px 4px;display:flex;gap:8px';
+  addRow.innerHTML='<button type="button" class="btn btn-ghost" style="flex:1;border-style:dashed;font-size:13px">＋ New exercise</button><button type="button" class="btn btn-ghost" style="font-size:13px;padding:0 16px'+(pickerState.mineEdit?';border-color:var(--accent);color:var(--accent)':'')+'">'+(pickerState.mineEdit?'Done':'✎ Edit')+'</button>';
+  const addBtns=addRow.querySelectorAll('button');addBtns[0].onclick=()=>startPickerAddMode('mine');addBtns[1].onclick=()=>{pickerState.mineEdit=!pickerState.mineEdit;renderPickerStep();};
   list.appendChild(addRow);
   const when=e=>{const l=st.last[e.id];return l&&l.date?new Date(l.date).getTime():0;};
   const all=getPickerSourceExercises('mine').slice().sort((a,b)=>when(b)-when(a)||String(a.name).localeCompare(String(b.name)));
@@ -15594,13 +15653,14 @@ function renderPickerMineFlat(list,titleEl){
     const meta=[l&&l.date?pickerAgo(l.date):'Not used yet',l&&l.txt?l.txt:'',n?'Used '+n+'×':'',pool.has(e.id)?'In Auto pool':''].filter(Boolean).join(' · ');
     const row=document.createElement('div');row.className='ex-item';row.style.cssText='cursor:pointer;touch-action:pan-y';
     row.innerHTML='<div style="display:flex;align-items:center;gap:10px;flex:1;min-width:0"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:'+(MUSCLE_COLORS[e.muscle]||'#aaa')+';flex-shrink:0"></span>'
-      +'<div style="min-width:0"><span class="bold" style="font-size:14px">'+escHtml(e.name)+'</span><div class="small text3" style="margin-top:1px">'+escHtml(meta)+'</div></div></div><span style="color:var(--accent);font-size:20px">＋</span>';
-    row.onclick=()=>pickerPickExisting(e.id);
+      +'<div style="min-width:0"><span class="bold" style="font-size:14px">'+escHtml(e.name)+'</span><div class="small text3" style="margin-top:1px">'+escHtml(meta)+'</div></div></div>'+(pickerState.mineEdit?'<button type="button" class="btn btn-danger btn-sm" style="padding:4px 12px">Hide</button>':'<span style="color:var(--accent);font-size:20px">＋</span>');
+    if(pickerState.mineEdit){row.style.cursor='default';row.querySelector('button').onclick=ev=>{ev.stopPropagation();hideMyExercise(e.id);};}
+    else row.onclick=()=>pickerPickExisting(e.id);
     attachRowSwipe(row,()=>hideMyExercise(e.id));
     list.appendChild(row);
   });
   const foot=document.createElement('div');foot.style.cssText='padding:12px 16px;text-align:center';
-  foot.innerHTML='<div class="small text3">Swipe a row left to hide it.</div>'+(hiddenAll.length?'<button type="button" class="btn btn-ghost btn-sm" style="margin-top:8px">Hidden ('+hiddenAll.length+') ›</button>':'');
+  foot.innerHTML='<div class="small text3">'+(pickerState.mineEdit?'Tap Hide to take an exercise off this list.':'Swipe a row left, or tap ✎ Edit, to hide an exercise.')+'</div>'+(hiddenAll.length?'<button type="button" class="btn btn-ghost btn-sm" style="margin-top:8px">Hidden ('+hiddenAll.length+') ›</button>':'');
   const hb=foot.querySelector('button');if(hb)hb.onclick=()=>{pickerState.mineHidden=true;renderPickerStep();};
   list.appendChild(foot);
 }
@@ -16158,6 +16218,7 @@ function openNewExerciseModalFromWorkout(){
     document.getElementById('new-ex-machine').value='';document.getElementById('new-ex-bw').value='no';
     document.getElementById('new-ex-uni').checked=false;
     document.getElementById('new-ex-similar').innerHTML='';
+    document.getElementById('new-ex-rest').innerHTML=restOptionsHtml(0,'Auto (your default for its type)');
     openModal('modal-new-exercise');
   },300);
 }
@@ -16169,7 +16230,9 @@ function saveNewExercise(){
   const name=buildLibraryExName(baseName,uni,modifier);
   const data={name,baseName,muscle:document.getElementById('new-ex-muscle').value,secondary:document.getElementById('new-ex-secondary').value.trim(),secondaryFractions:parseSecondaryFractionsInput(document.getElementById('new-ex-secondary-fractions').value),machine:document.getElementById('new-ex-machine').value,bw:document.getElementById('new-ex-bw').value,note:document.getElementById('new-ex-note').value.trim(),modifier,uni};
   let newId=editingExId;
-  if(editingExId){const ex=getExercise(editingExId);if(ex)Object.assign(ex,data);}
+  const restPick=parseInt(document.getElementById('new-ex-rest').value)||0;
+  if(restPick)data.restSecs=restPick;
+  if(editingExId){const ex=getExercise(editingExId);if(ex){Object.assign(ex,data);if(!restPick)delete ex.restSecs;}}
   else{newId=uid();state.exercises.push({id:newId,generated:false,savedToMine:true,...data});}
   save();renderExerciseDB();closeModal('modal-new-exercise');
   if(fromWorkout&&pickerDestination==='pool'){
@@ -17722,6 +17785,7 @@ function openLibraryEditModal(seedMuscle,seedName,exId){
   document.getElementById('new-ex-modifier').value=ex?(ex.modifier||''):'';
   document.getElementById('new-ex-uni').checked=ex?!!ex.uni:false;
   document.getElementById('new-ex-similar').innerHTML='';
+  document.getElementById('new-ex-rest').innerHTML=restOptionsHtml(ex?(ex.restSecs||0):0,'Auto (your default for its type)');
   openModal('modal-new-exercise');
 }
 function checkExForPR(exId){
@@ -19391,6 +19455,7 @@ function downloadRoutineExport(routines,filenameLabel){
       if(r.supersetGroups)out.supersetGroups=[...r.supersetGroups];
       // 2026-12-15, user: rest times weren't coming out in the routine export — now exported with set counts (keyed by exercise id, remapped on import)
       if(r.restTimes&&Object.keys(r.restTimes).length)out.restTimes={...r.restTimes};
+      if(r.restSecs>0)out.restSecs=r.restSecs;
       if(r.setCounts&&Object.keys(r.setCounts).length)out.setCounts={...r.setCounts};
       return out;
     }),
@@ -19452,6 +19517,7 @@ function importRoutinesFromData(data){
     const newRoutine={id:uid(),name,desc:rData.desc||'',exerciseIds:newExerciseIds,repRanges:newRepRanges,rirModes:newRirModes};
     if(rData.supersetGroups)newRoutine.supersetGroups=keepIdx.map(i=>rData.supersetGroups[i]||null);
     if(newRoutine.supersetGroups){const cnt={};newRoutine.supersetGroups.forEach(g=>{if(g!=null)cnt[g]=(cnt[g]||0)+1;});newRoutine.supersetGroups=newRoutine.supersetGroups.map(g=>(g!=null&&cnt[g]>1)?g:null);} // a group left with one member is no superset
+    if(rData.restSecs>0)newRoutine.restSecs=rData.restSecs;
     ['restTimes','setCounts'].forEach(k=>{const m={};Object.keys(rData[k]||{}).forEach(oldId=>{if(idMap[oldId])m[idMap[oldId]]=rData[k][oldId];});if(Object.keys(m).length)newRoutine[k]=m;});
     state.routines.push(newRoutine);
     importedCount++;
@@ -20020,11 +20086,14 @@ function openModal(id){
   // already tracked for the back-button/swipe-dismiss logic below) makes "opened most recently" the
   // actual rule, independent of DOM order — fixes this report and any future modal-opens-modal case.
   el.style.zIndex=200+modalStack.length;
-  el.addEventListener('click',e=>{if(e.target===el)closeModal(id);},{once:true});
+  el.addEventListener('click',e=>{if(e.target===el)requestCloseModal(id);},{once:true});
   modalStack.push(id);
   if(skipNextPopstate>0)pendingHistoryPush.push(id);
   else history.pushState({forgeModal:id},'');
 }
+// A few modals hold unsaved work; backdrop taps, swipe-to-dismiss and the phone's back gesture go through this so they can ask first (explicit Cancel/Save buttons call closeModal directly).
+function modalCloseGuardFor(id){return id==='modal-edit-routine'?routineEditGuardOk:null;}
+function requestCloseModal(id){const g=modalCloseGuardFor(id);if(g&&!g())return;closeModal(id);}
 function closeModal(id){
   const el=document.getElementById(id);
   if(!el||!el.classList.contains('open'))return;
@@ -20092,7 +20161,7 @@ function closeModal(id){
     const shouldClose=dy>threshold||(dy>40&&velocity>0.5);
     const idToClose=dragModalId;
     resetDrag();
-    if(shouldClose)closeModal(idToClose);
+    if(shouldClose)requestCloseModal(idToClose);
   },{passive:true});
   // FIX (2026-08-17): touchend alone isn't the only way a touch sequence can end — the browser
   // can fire touchcancel instead (an interrupted gesture, an OS-level swipe, a stray scroll
@@ -20111,6 +20180,8 @@ window.addEventListener('popstate',()=>{
     return;
   }
   if(modalStack.length){
+    const top=modalStack[modalStack.length-1],guard=modalCloseGuardFor(top);
+    if(guard&&!guard()){history.pushState({forgeModal:top},'');return;} // back gesture on unsaved work: the modal stays, the guard asks
     const id=modalStack.pop();
     const el=document.getElementById(id);
     if(el)el.classList.remove('open');
