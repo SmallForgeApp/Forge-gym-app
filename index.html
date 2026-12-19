@@ -839,7 +839,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-17.1</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-18.1</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -2322,7 +2322,7 @@ const SETTINGS_GROUPS=['equip','training','app','data'];
 // normalizes state.mesoSettingsGroupCollapsed defaults, so this needs to exist before that runs.
 const MESO_SETTINGS_GROUPS=['rotation','volume','deload','rir'];
 let state={schemaVersion:CURRENT_SCHEMA_VERSION,exercises:[],routines:[],history:[],mesocycles:[],activeMesoId:null,equipment:null,barbellWeight:20,plates:{},warmupDone:{},bodyWeights:[],bodyMeasurements:[],exDbSort:'muscle',addExSort:'muscle',filterByEquip:true,addExFilterEquip:true,lightMode:false};
-let activeWorkout=null,workoutTimer=null,restTimer=null,restRemaining=0,restEndTime=null;
+let activeWorkout=null,workoutTimer=null,restTimer=null,restRemaining=0,restEndTime=null,restCountUp=false,restStartTime=0,restTargetSecs=0,restUpAlerted=false,restLabelBase='Rest Timer';
 let activeMesoContext=null;
 let mesoReelExpanded={}; // mesoIdx -> bool, ephemeral UI-only state for the home hero's reel expand/collapse (not persisted)
 let editingNoteExId=null,editingSetTypeInfo=null,pendingSetType=null,fromWorkout=false,editingExId=null,viewingRoutineIdx=null,libRowRegistry=[],exDbMuscleView=null,exDbMachineExpanded={},pickerDestination='workout',editingPhysioExId=null;
@@ -2777,6 +2777,9 @@ function renderRestDefaultsSettings(){
   const d=getRestDefaults();
   box.innerHTML=REST_KIND_LABELS.map(k=>'<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--border)"><span style="font-size:14px">'+k[1]+'</span>'
     +'<select onchange="setRestDefault(\''+k[0]+'\',this.value)" style="width:auto;height:auto;padding:6px 10px;font-size:13px">'+restOptionsHtml(d[k[0]],null)+'</select></div>').join('')
+    +'<div class="small text2" style="margin:14px 0 2px;line-height:1.5">Timer display. Count up shows how long you actually rest: it chimes when it reaches your rest time, then keeps counting so you can see how far over you went.</div>'
+    +[['Supersets','superset',state.restStyleSuperset==='down'?'down':'up'],['Normal sets','normal',state.restStyleNormal==='up'?'up':'down']].map(r=>'<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--border)"><span style="font-size:14px">'+r[0]+'</span>'
+      +'<select onchange="setRestStyle(\''+r[1]+'\',this.value)" style="width:auto;height:auto;padding:6px 10px;font-size:13px"><option value="up"'+(r[2]==='up'?' selected':'')+'>Count up</option><option value="down"'+(r[2]==='down'?' selected':'')+'>Countdown</option></select></div>').join('')
     +'<button type="button" class="btn btn-ghost btn-sm" style="margin-top:10px" onclick="resetRestDefaults()">Reset to defaults</button>';
 }
 function setRestDefault(kind,v){
@@ -2785,8 +2788,13 @@ function setRestDefault(kind,v){
   if(!Object.keys(state.restDefaults).length)delete state.restDefaults;
   save();renderRestDefaultsSettings();
 }
+function setRestStyle(which,v){
+  if(which==='superset'){if(v==='down')state.restStyleSuperset='down';else delete state.restStyleSuperset;}
+  else{if(v==='up')state.restStyleNormal='up';else delete state.restStyleNormal;}
+  save();renderRestDefaultsSettings();
+}
 function resetRestDefaults(){
-  forgeConfirm('Reset rest times?','Every default rest time goes back to FORGE\u2019s built-in value. Times set on routines and individual exercises aren\u2019t touched.',()=>{delete state.restDefaults;save();renderRestDefaultsSettings();},{okLabel:'Reset'});
+  forgeConfirm('Reset rest times?','Every default rest time and the timer display go back to FORGE\u2019s built-in settings. Times set on routines and individual exercises aren\u2019t touched.',()=>{delete state.restDefaults;delete state.restStyleSuperset;delete state.restStyleNormal;save();renderRestDefaultsSettings();},{okLabel:'Reset'});
 }
 // A session's duration/doneSets is only trustworthy if it's in the same ballpark as the user's
 // other sessions for this routine. Sessions logged in build < 2026-08-03 could fail to track time
@@ -14612,6 +14620,7 @@ function updateMyoBurst(exIdx,setIdx,burstIdx,field,value){
 // 15s timers already covered whatever rest the protocol itself needed), and the post-exercise
 // feedback trigger.
 function finishSetSlot(exIdx,setIdx,opts){
+  if(restCountUp)stopTimer(); // the next set is being logged — a count-up rest is over
   opts=opts||{};
   const ex=activeWorkout.exercises[exIdx];
   const set=ex.sets[setIdx];
@@ -14669,7 +14678,7 @@ function finishSetSlot(exIdx,setIdx,opts){
         if(ov.length)restSecs=Math.max(...ov);
       }
     }
-    if(fireTimer)startRestTimer(restSecs);
+    if(fireTimer){const up=restCountUpFor(ex);startRestTimer(restSecs,(up&&ex.supersetGroup!=null)?'Superset rest':undefined,{countUp:up});}
   }
   checkExerciseFeedbackTrigger(exIdx);
   try{reconcileRampExtraSets();}catch(e){console.error('reconcileRampExtraSets failed, skipping:',e);}
@@ -16387,15 +16396,23 @@ function playTimerSound(){
     });
   }catch(e){/* audio not available — vibration still fires */}
 }
-function startRestTimer(seconds,label){
+// COUNT-UP REST (2026-12-18, user: "instead of a countdown between supersets can the time go up so I can see how long I take between superset sets"): with {countUp:true}
+// the bar shows time elapsed since the rest began, with the rest time as the aim — it chimes once when it reaches it, then keeps counting (red, "0:23 over") until you
+// log the next set or tap Skip. -30s/+30s move the aim. Supersets count up by default, normal sets count down; both are choices in Settings (state.restStyleSuperset /
+// state.restStyleNormal — see restCountUpFor).
+function restCountUpFor(ex){return ex&&ex.supersetGroup!=null?state.restStyleSuperset!=='down':state.restStyleNormal==='up';}
+function fmtClock(sec){return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');}
+function startRestTimer(seconds,label,opts){
   try{
     if(!sharedAudioCtx)sharedAudioCtx=new(window.AudioContext||window.webkitAudioContext)();
     if(sharedAudioCtx.state==='suspended')sharedAudioCtx.resume();
   }catch(e){/* audio not available — vibration still fires */}
   if(restTimer)clearInterval(restTimer);
-  restEndTime=Date.now()+seconds*1000; // authoritative source of truth — see tick()/onVisible() below
+  restCountUp=!!(opts&&opts.countUp);restLabelBase=label||'Rest Timer';
+  if(restCountUp){restStartTime=Date.now();restTargetSecs=seconds;restUpAlerted=false;restEndTime=restStartTime+seconds*1000;} // restEndTime = the aim, so the visibility catch-up below still works
+  else restEndTime=Date.now()+seconds*1000; // authoritative source of truth — see tick()/onVisible() below
   restRemaining=seconds;
-  document.getElementById('timer-bar-label').textContent=label||'Rest Timer';
+  document.getElementById('timer-bar-label').textContent=restLabelBase;
   const bar=document.getElementById('timer-bar');
   bar.style.display='flex';
   updateTimerDisplay();
@@ -16410,16 +16427,34 @@ function startRestTimer(seconds,label){
 // it on Date.now() vs a fixed target means whenever this DOES get to run, it self-corrects to the
 // true remaining time instead of compounding the drift.
 function restTimerTick(){
+  if(restCountUp){
+    const left=restTargetSecs-Math.floor((Date.now()-restStartTime)/1000);restRemaining=left;
+    if(!restUpAlerted&&left<=0){restUpAlerted=true;fireTimerCompleteAlert();}
+    else if(left>0&&left<=3)playTimerTick();
+    updateTimerDisplay();return;
+  }
   restRemaining=Math.round((restEndTime-Date.now())/1000);
   if(restRemaining<=0){stopTimer();fireTimerCompleteAlert();}
   else{if(restRemaining<=3)playTimerTick();updateTimerDisplay();}
 }
 function updateTimerDisplay(){
+  if(restCountUp){
+    const el=Math.max(0,Math.floor((Date.now()-restStartTime)/1000)),over=el-restTargetSecs;
+    document.getElementById('timer-display').textContent=fmtClock(el);
+    document.getElementById('timer-display').style.color=over>=0?'var(--red)':'var(--accent)';
+    document.getElementById('timer-bar-label').textContent=restLabelBase+(over>=0?' · +'+fmtClock(over):' · aim '+fmtClock(restTargetSecs));
+    return;
+  }
   const m=Math.floor(restRemaining/60),s=restRemaining%60;
   document.getElementById('timer-display').textContent=m+':'+String(s).padStart(2,'0');
   document.getElementById('timer-display').style.color=restRemaining<=10?'var(--red)':'var(--accent)';
 }
 function addTimer(s){
+  if(restCountUp){ // moves the aim, not the clock
+    restTargetSecs=Math.max(5,restTargetSecs+s);restEndTime=restStartTime+restTargetSecs*1000;
+    restUpAlerted=(Date.now()-restStartTime)>=restTargetSecs*1000;
+    updateTimerDisplay();return;
+  }
   restEndTime+=s*1000;
   restRemaining=Math.round((restEndTime-Date.now())/1000);
   if(restRemaining<=0){stopTimer();fireTimerCompleteAlert();}
@@ -16427,7 +16462,7 @@ function addTimer(s){
 }
 function stopTimer(){
   if(restTimer){clearInterval(restTimer);restTimer=null;}
-  restEndTime=null;
+  restEndTime=null;restCountUp=false;
   const bar=document.getElementById('timer-bar');
   bar.classList.remove('visible');
   setTimeout(()=>{if(!bar.classList.contains('visible'))bar.style.display='none';},320);
