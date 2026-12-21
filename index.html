@@ -839,7 +839,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-18.1</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-20.1</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -1139,7 +1139,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
   <div class="modal"><div class="modal-handle"></div>
     <div class="modal-title">Remembered supersets</div>
     <div class="modal-body">
-      <div class="small text3 mb8">Supersets you built by hand in an Auto Routine session. Whenever a later Auto Routine session includes these exercises together, they're linked automatically. Forget one here, or tap Ungroup on it during a session.</div>
+      <div class="small text3 mb8">Supersets you have really done: in your routines, your logged workouts, or built by hand in an Auto Routine session. Whenever an Auto Routine session includes these exercises together they are linked automatically. Only combinations you have actually done are used, never new ones, and if some of a superset's exercises aren't in Auto Routine's pool, the rest still count. Forget one here, or tap Ungroup on it during a session.</div>
       <div id="auto-supersets-list" style="max-height:52vh;overflow-y:auto"></div>
     </div>
     <div class="modal-actions">
@@ -1664,6 +1664,12 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
 <div class="modal-overlay" id="modal-meso-settings">
   <div class="modal"><div class="modal-handle"></div><div class="modal-title">Cycle Settings</div>
     <div class="modal-body">
+
+      <div class="input-label" style="display:flex;align-items:center;justify-content:space-between">
+        <span>Run routines as written</span>
+        <input id="meso-set-plain" type="checkbox" style="width:auto"/>
+      </div>
+      <div class="small text3 mt4" style="line-height:1.5;margin-bottom:12px">On: every routine in this cycle starts with exactly the sets saved on it, however you start it. No auto-added sets, volume ramp, auto volume distribution, RIR targets, deload or early-deload changes. The cycle still tracks which routine is next, and loops forever.</div>
 
       <div class="settings-group-header" onclick="toggleMesoSettingsGroup('rotation')">
         <span class="settings-group-title">🔁 Rotation &amp; Repeats</span>
@@ -2322,7 +2328,7 @@ const SETTINGS_GROUPS=['equip','training','app','data'];
 // normalizes state.mesoSettingsGroupCollapsed defaults, so this needs to exist before that runs.
 const MESO_SETTINGS_GROUPS=['rotation','volume','deload','rir'];
 let state={schemaVersion:CURRENT_SCHEMA_VERSION,exercises:[],routines:[],history:[],mesocycles:[],activeMesoId:null,equipment:null,barbellWeight:20,plates:{},warmupDone:{},bodyWeights:[],bodyMeasurements:[],exDbSort:'muscle',addExSort:'muscle',filterByEquip:true,addExFilterEquip:true,lightMode:false};
-let activeWorkout=null,workoutTimer=null,restTimer=null,restRemaining=0,restEndTime=null,restCountUp=false,restStartTime=0,restTargetSecs=0,restUpAlerted=false,restLabelBase='Rest Timer';
+let activeWorkout=null,workoutTimer=null,restTimer=null,restRemaining=0,restEndTime=null,restCountUp=false,restStartTime=0,restTargetSecs=0,restUpAlerted=false,restStopwatch=false,restLabelBase='Rest Timer';
 let activeMesoContext=null;
 let mesoReelExpanded={}; // mesoIdx -> bool, ephemeral UI-only state for the home hero's reel expand/collapse (not persisted)
 let editingNoteExId=null,editingSetTypeInfo=null,pendingSetType=null,fromWorkout=false,editingExId=null,viewingRoutineIdx=null,libRowRegistry=[],exDbMuscleView=null,exDbMachineExpanded={},pickerDestination='workout',editingPhysioExId=null;
@@ -2758,9 +2764,12 @@ function resolveRestSecs(exData,set,wex){
   }
   return getRestDefaults()[kind];
 }
-function restCustomFor(wex){ // a superset round rests for the longest time somebody actually customised
-  const e=getExercise(wex.exId);
-  return (wex.restSecs>0&&wex.restSecs)||(wex.restRoutineSecs>0&&wex.restRoutineSecs)||(e&&e.restSecs>0&&e.restSecs)||0;
+function nextExerciseAfterRound(setIdx,groupIdxs){ // the exercise you will do after a completed superset round
+  const exs=activeWorkout.exercises,undone=(e,from)=>!!e&&!e.finished&&(e.sets||[]).some((st,i)=>i>=from&&!st.done);
+  const again=groupIdxs.map(i=>exs[i]).find(e=>undone(e,setIdx+1)); // another round to go: the group's first exercise that still has a set
+  if(again)return again;
+  for(let i=Math.max(...groupIdxs)+1;i<exs.length;i++){if(undone(exs[i],0))return exs[i];} // superset finished: the next exercise in the workout
+  return null;
 }
 function restOptionsHtml(selected,autoLabel,prefix){
   prefix=prefix||'';
@@ -2777,9 +2786,11 @@ function renderRestDefaultsSettings(){
   const d=getRestDefaults();
   box.innerHTML=REST_KIND_LABELS.map(k=>'<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--border)"><span style="font-size:14px">'+k[1]+'</span>'
     +'<select onchange="setRestDefault(\''+k[0]+'\',this.value)" style="width:auto;height:auto;padding:6px 10px;font-size:13px">'+restOptionsHtml(d[k[0]],null)+'</select></div>').join('')
-    +'<div class="small text2" style="margin:14px 0 2px;line-height:1.5">Timer display. Count up shows how long you actually rest: it chimes when it reaches your rest time, then keeps counting so you can see how far over you went.</div>'
-    +[['Supersets','superset',state.restStyleSuperset==='down'?'down':'up'],['Normal sets','normal',state.restStyleNormal==='up'?'up':'down']].map(r=>'<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--border)"><span style="font-size:14px">'+r[0]+'</span>'
-      +'<select onchange="setRestStyle(\''+r[1]+'\',this.value)" style="width:auto;height:auto;padding:6px 10px;font-size:13px"><option value="up"'+(r[2]==='up'?' selected':'')+'>Count up</option><option value="down"'+(r[2]==='down'?' selected':'')+'>Countdown</option></select></div>').join('')
+    +'<div class="small text2" style="margin:14px 0 2px;line-height:1.5">Timer display. Between the exercises of a superset a stopwatch counts up so you can see how long you take to switch (no rest, no alarm). After a full round the rest uses the next exercise\u2019s rest time. Count up shows how long you actually rest: it chimes at your rest time, then keeps counting.</div>'
+    +[['Between superset exercises','between',state.supersetBetween==='off'?'off':'on',[['on','Stopwatch'],['off','Off']]],
+      ['Rest after a superset round','superset',state.restStyleSuperset==='up'?'up':'down',[['down','Countdown'],['up','Count up']]],
+      ['Rest after normal sets','normal',state.restStyleNormal==='up'?'up':'down',[['down','Countdown'],['up','Count up']]]].map(r=>'<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--border)"><span style="font-size:14px">'+r[0]+'</span>'
+      +'<select onchange="setRestStyle(\''+r[1]+'\',this.value)" style="width:auto;height:auto;padding:6px 10px;font-size:13px">'+r[3].map(o=>'<option value="'+o[0]+'"'+(o[0]===r[2]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></div>').join('')
     +'<button type="button" class="btn btn-ghost btn-sm" style="margin-top:10px" onclick="resetRestDefaults()">Reset to defaults</button>';
 }
 function setRestDefault(kind,v){
@@ -2789,12 +2800,13 @@ function setRestDefault(kind,v){
   save();renderRestDefaultsSettings();
 }
 function setRestStyle(which,v){
-  if(which==='superset'){if(v==='down')state.restStyleSuperset='down';else delete state.restStyleSuperset;}
+  if(which==='between'){if(v==='off')state.supersetBetween='off';else delete state.supersetBetween;}
+  else if(which==='superset'){if(v==='up')state.restStyleSuperset='up';else delete state.restStyleSuperset;}
   else{if(v==='up')state.restStyleNormal='up';else delete state.restStyleNormal;}
   save();renderRestDefaultsSettings();
 }
 function resetRestDefaults(){
-  forgeConfirm('Reset rest times?','Every default rest time and the timer display go back to FORGE\u2019s built-in settings. Times set on routines and individual exercises aren\u2019t touched.',()=>{delete state.restDefaults;delete state.restStyleSuperset;delete state.restStyleNormal;save();renderRestDefaultsSettings();},{okLabel:'Reset'});
+  forgeConfirm('Reset rest times?','Every default rest time and the timer display go back to FORGE\u2019s built-in settings. Times set on routines and individual exercises aren\u2019t touched.',()=>{delete state.restDefaults;delete state.restStyleSuperset;delete state.restStyleNormal;delete state.supersetBetween;save();renderRestDefaultsSettings();},{okLabel:'Reset'});
 }
 // A session's duration/doneSets is only trustworthy if it's in the same ballpark as the user's
 // other sessions for this routine. Sessions logged in build < 2026-08-03 could fail to track time
@@ -4331,6 +4343,9 @@ function savePoolExerciseEdit(){
   if(resolved.id!==oldExId&&Array.isArray(state.autoRoutineSupersetPairs)){
     state.autoRoutineSupersetPairs=state.autoRoutineSupersetPairs.map(pr=>pr.map(id=>id===oldExId?resolved.id:id)).filter(pr=>pr[0]!==pr[1]);
   }
+  if(resolved.id!==oldExId&&Array.isArray(state.autoRoutineSupersetExcluded)){
+    state.autoRoutineSupersetExcluded=state.autoRoutineSupersetExcluded.map(E=>[...new Set((E||[]).map(id=>id===oldExId?resolved.id:id))]).filter(E=>E.length>=2);
+  }
   save();
   editingPoolExId=null;
   closeModal('modal-edit-exercise');
@@ -4620,7 +4635,7 @@ function renderEditRoutineExList(){
 // the sets stepper writes r.setCounts[exId]: the number of WORKING sets the NEXT workout starts with (see applyPlannedSetCount in buildRoutineSeedPlan). Once a
 // workout of that routine is saved (clearPlannedSetCounts) history takes over again, exactly as before, so "+ Routine Set" / skipped sets keep working.
 function routineUsesAutoVolume(r){
-  try{const c=getActiveMesoContextForRoutine(r.id);const m=c&&state.mesocycles[c.mesoIdx];return !!(m&&m.autoVolumeDistribution&&m.phase==='training');}catch(e){return false;}
+  try{const c=getActiveMesoContextForRoutine(r.id);const m=c&&state.mesocycles[c.mesoIdx];return !!(m&&m.autoVolumeDistribution&&!m.plainMode&&m.phase==='training');}catch(e){return false;}
 }
 function getRoutineEffectiveSetCount(r,id){
   const plan=(r.setCounts&&r.setCounts[id])|0;if(plan>0)return plan;
@@ -6316,6 +6331,7 @@ function advanceMesoProgress(m,loggedExercises){
   if(!wasLast)return; // rotation not complete yet — nothing else to do
   m.rotationWorkoutCount=0; // whatever rotation starts next begins fresh
 
+  if(m.plainMode){m.rotationsDone=(m.rotationsDone||0)+1;m.phase='training';return;} // 2026-12-20: run routines as written loops forever - no deload, no finish, no reset
   const totalRepeats=m.mesoRepeats||0;
 
   if(m.phase==='deload'){
@@ -6537,7 +6553,7 @@ function getRIRAnchoredReps(m,exId,targetRIR){
 // (deloadTargetRIR) shown as guidance rather than mechanically enforced, since RIR is
 // self-reported everywhere else in the app too.
 function getMesoSetAdjustments(m,exId,routineId,repRange){
-  if(!m)return null;
+  if(!m||m.plainMode)return null; // 2026-12-20 (user: "no ramps whatsoever"): a meso set to Run routines as written never changes a routine
   const exData=getExercise(exId)||{};
   const isBW=exData.bw==='bw';
   if(m.phase==='deload'){
@@ -6722,7 +6738,7 @@ function getMesoPassWorkoutCount(m){
   return (state.history||[]).filter(w=>w&&w.mesoId===m.id&&w.mesoProgress&&w.mesoProgress.repeat===passRepeat).length;
 }
 function getMesoTargetRIR(m,rotNumOverride,commit){
-  if(!m)return null;
+  if(!m||m.plainMode)return null; // 2026-12-20 (user: "no ramps whatsoever"): a meso set to Run routines as written never changes a routine
   if(m.phase==='finished')return null;
   if(m.phase==='deload')return{deload:true,rir:m.deloadTargetRIR!=null?m.deloadTargetRIR:4};
   if(!m.rirRampEnabled)return null;
@@ -7182,7 +7198,7 @@ function getMesoMuscleTargetRIR(m,muscle){
 // already per-muscle. This is the one shared resolution point both buildRoutineSeedPlan call
 // sites now go through, so behavior is consistent regardless of which flow started the session.
 function resolveTargetRIR(activeMeso,mesoRIRInfo,muscle){
-  if(activeMeso&&activeMeso.continuousVolumeMode){
+  if(activeMeso&&activeMeso.continuousVolumeMode&&!activeMeso.plainMode){
     try{
       const perMuscle=getMesoMuscleTargetRIR(activeMeso,muscle);
       if(perMuscle)return perMuscle;
@@ -7302,6 +7318,7 @@ function getMesoMuscleVolumeTarget(m,muscle){
 // target this feeds. Returns {muscle,delta} entries so a discarded/empty session can revert
 // exactly what it granted (see revertGrantedPhaseBCredits).
 function grantMuscleVolumeProgress(m,routineIdOrExIds){
+  if(!m||m.plainMode)return[]; // 2026-12-20 (user: "no ramps whatsoever"): a meso set to Run routines as written never changes a routine
   if(!mesoHasActivePriority(m)&&!m.continuousVolumeMode)return[];
   // 2026-08-21 (Auto Session): accepts an array of exercise IDs directly, not just a routineId —
   // Auto Session has no backing routine object to read exerciseIds from, since it assembles its
@@ -7511,6 +7528,7 @@ function scaleSharesToCap(shares,cap){
 // train it here — which is what lets some exercises land on 0 sets when the budget is smaller than
 // the exercise count, per the user's original explicit ask.
 function getMesoAutoVolumeAllocation(m,routineId,routinePos){
+  if(!m||m.plainMode)return null; // 2026-12-20 (user: "no ramps whatsoever"): a meso set to Run routines as written never changes a routine
   const r=getRoutine(routineId);if(!r)return null;
   const exIds=(r.exerciseIds||[]).filter(id=>!isExerciseInjured(id));
   const byMuscle={};
@@ -7624,7 +7642,7 @@ function getMesoAutoVolumeAllocation(m,routineId,routinePos){
 // not just through yesterday. Every other caller (preview, workout start) leaves this off and
 // behaves exactly as before.
 function getMesoVolumeSuggestions(m,routineId,liveMode){
-  if(!m||m.phase!=='training')return null;
+  if(!m||m.plainMode||m.phase!=='training')return null; // 2026-12-20 (user: "no ramps whatsoever"): a meso set to Run routines as written never changes a routine
   const r=getRoutine(routineId);
   if(!r)return null;
   const groups={};
@@ -7747,7 +7765,7 @@ function getMesoVolumeSuggestions(m,routineId,liveMode){
 // the other direction — the real ≥2 check downstream (applyEfficientVolumeSwap, at apply time)
 // only catches false positives, never false negatives like that.
 function getEfficientVolumeEligibility(m,routineId,routineIdx){
-  if(!m||m.phase!=='training'||!m.rirRampEnabled)return null;
+  if(!m||m.plainMode||m.phase!=='training'||!m.rirRampEnabled)return null;
   const rirInfo=getMesoTargetRIR(m);
   if(!rirInfo||rirInfo.deload||rirInfo.rir==null||rirInfo.rir>1)return null;
   const r=getRoutine(routineId);if(!r)return null;
@@ -7784,6 +7802,7 @@ function formatMesoVolumeNote(suggestions,mode){
 // exercises' top sets are a genuine decline versus their last two sessions. Only called on a
 // workout that was just logged (and already saved to history) while still mid-pass.
 function checkEarlyDeloadSignals(m,workoutExercises){
+  if(!m||m.plainMode)return null; // 2026-12-20 (user: "no ramps whatsoever"): a meso set to Run routines as written never changes a routine
   // 'off' no longer means "skip detection" \u2014 for a deload-enabled meso under the MV\u2192MRV
   // redesign there's no other way to ever end a training phase, so 'off' now behaves exactly
   // like 'auto' (compute the signal, deload automatically on it, no confirmation dialog) rather
@@ -7965,6 +7984,7 @@ function openMesoSettingsModal(){
   const m=state.mesocycles[viewingMesoIdx];
   document.getElementById('meso-set-rotations').value=m.rotationsPerMeso||4;
   document.getElementById('meso-set-repeats').value=m.mesoRepeats||0;
+  document.getElementById('meso-set-plain').checked=!!m.plainMode;
   document.getElementById('meso-set-auto-volume').checked=!!m.autoVolumeDistribution;
   document.getElementById('meso-set-auto-volume-cap').value=m.autoVolumeSessionCap||'';
   document.getElementById('meso-set-continuous-volume').checked=!!m.continuousVolumeMode;
@@ -8022,6 +8042,7 @@ function saveMesoSettings(){
   const repeats=parseInt(document.getElementById('meso-set-repeats').value);
   m.rotationsPerMeso=(!isNaN(rotations)&&rotations>0)?rotations:(m.rotationsPerMeso||4);
   m.mesoRepeats=(!isNaN(repeats)&&repeats>=0)?repeats:(m.mesoRepeats||0);
+  m.plainMode=document.getElementById('meso-set-plain').checked;if(m.plainMode&&m.phase==='deload')m.phase='training'; // 2026-12-20: run routines as written
   m.autoVolumeDistribution=document.getElementById('meso-set-auto-volume').checked;
   const capVal=parseInt(document.getElementById('meso-set-auto-volume-cap').value,10);
   m.autoVolumeSessionCap=(!isNaN(capVal)&&capVal>0)?capVal:null;
@@ -10085,6 +10106,7 @@ function releaseWakeLock(){
   if(wakeLock){wakeLock.release().catch(()=>{});wakeLock=null;}
 }
 function reallyBeginWorkout(name,exercises,srcId,origIds){
+  pefPanelOpenIdxs.clear();pefDraft={}; // open/unanswered feedback panels belong to the workout they were opened in — a new one never inherits them
   activeWorkout={name,startTime:Date.now(),exercises,sourceRoutineId:srcId||null,originalExerciseIds:origIds||[],notes:''};
   document.getElementById('active-workout-name').value=name;
   document.getElementById('workout-notes').value='';
@@ -10148,11 +10170,14 @@ function getSavedDraft(){
 // Actually restores a saved draft into the live workout screen. Shared by the boot popup and the
 // Home banner's Resume button so both go through identical, already-hardened logic.
 function resumeSavedDraft(draft){
+  pefPanelOpenIdxs.clear();pefDraft={}; // open/unanswered feedback panels belong to the workout they were opened in — a new one never inherits them
   try{
     activeWorkout=draft.activeWorkout;
     activeMesoContext=draft.activeMesoContext||null;
     // Restore the elapsed-time base so the workout clock doesn't jump back to 0.
     if(!activeWorkout.startTime)activeWorkout.startTime=Date.now();
+    // 2026-12-20: time away (Pause for later, app closed) is not training time - remembered so the saved session can report active time separately from the wall-clock duration.
+    if(draft&&draft.savedAt){const _now=Date.now(),away=_now-draft.savedAt;if(away>30000){activeWorkout.pausedMs=(activeWorkout.pausedMs||0)+away;(activeWorkout.pauses=activeWorkout.pauses||[]).push({from:draft.savedAt,to:_now});}}
     document.getElementById('active-workout-name').value=activeWorkout.name||'Workout';
     document.getElementById('workout-notes').value=activeWorkout.notes||'';
     renderActiveWorkout();
@@ -13138,19 +13163,28 @@ function rememberAutoRoutineSuperset(exIds){
   const ids=[...new Set((exIds||[]).filter(Boolean))];
   const added=[];
   if(ids.length<2)return added;
+  const reenabled=_ssReenableCombination(ids); // building it by hand again overrides an earlier Forget of that combination
   if(!Array.isArray(state.autoRoutineSupersetPairs))state.autoRoutineSupersetPairs=[];
   for(let i=0;i<ids.length;i++)for(let j=i+1;j<ids.length;j++){
     if(isAutoRoutineSupersetPairRemembered(ids[i],ids[j]))continue;
     const pr=[ids[i],ids[j]];
     state.autoRoutineSupersetPairs.push(pr);added.push(pr);
   }
-  if(added.length)save();
+  if(added.length||reenabled)save();
+  _ssKnownCache=null;
   return added;
 }
 function restoreAutoRoutineSupersetPairs(pairs){
-  if(!pairs||!pairs.length)return;
-  if(!Array.isArray(state.autoRoutineSupersetPairs))state.autoRoutineSupersetPairs=[];
-  pairs.forEach(pr=>{if(!isAutoRoutineSupersetPairRemembered(pr[0],pr[1]))state.autoRoutineSupersetPairs.push([pr[0],pr[1]]);});
+  if(!pairs)return;
+  if(pairs.excluded&&Array.isArray(state.autoRoutineSupersetExcluded)){ // undo of a Forget: lift the exclusion it added
+    const key=pairs.excluded.slice().sort().join('|');
+    state.autoRoutineSupersetExcluded=state.autoRoutineSupersetExcluded.filter(E=>!Array.isArray(E)||E.slice().sort().join('|')!==key);
+  }
+  if(pairs.length){
+    if(!Array.isArray(state.autoRoutineSupersetPairs))state.autoRoutineSupersetPairs=[];
+    pairs.forEach(pr=>{if(!isAutoRoutineSupersetPairRemembered(pr[0],pr[1]))state.autoRoutineSupersetPairs.push([pr[0],pr[1]]);});
+  }
+  _ssKnownCache=null;
   save();
 }
 function removeAutoRoutineSupersetPairs(pairs){
@@ -13167,41 +13201,55 @@ function removeAutoRoutineSupersetPairs(pairs){
 // Forgets every remembered pair whose BOTH ends are among exIds — what "Ungroup" means inside an Auto
 // Routine session. Returns what it removed (for the undo toast).
 function forgetAutoRoutineSupersetAmong(exIds){
-  if(!Array.isArray(state.autoRoutineSupersetPairs))return[];
-  const set=new Set(exIds||[]);
-  const hits=state.autoRoutineSupersetPairs.filter(pr=>Array.isArray(pr)&&set.has(pr[0])&&set.has(pr[1]));
-  return removeAutoRoutineSupersetPairs(hits);
+  const ids=[...new Set((exIds||[]).filter(Boolean))];
+  const set=new Set(ids);
+  const hits=(Array.isArray(state.autoRoutineSupersetPairs)?state.autoRoutineSupersetPairs:[]).filter(pr=>Array.isArray(pr)&&set.has(pr[0])&&set.has(pr[1]));
+  const removed=removeAutoRoutineSupersetPairs(hits);
+  // 2026-12-20: Auto Routine now also recognises supersets from your routines and logged workouts, so forgetting also records that this combination must not be
+  // linked again - otherwise it would come straight back from your history. The array returned carries .excluded so the undo can lift it.
+  if(ids.length>=2){
+    if(!Array.isArray(state.autoRoutineSupersetExcluded))state.autoRoutineSupersetExcluded=[];
+    if(!state.autoRoutineSupersetExcluded.some(E=>Array.isArray(E)&&ids.every(id=>E.includes(id)))){
+      state.autoRoutineSupersetExcluded.push(ids);removed.excluded=ids;save();
+    }
+  }
+  _ssKnownCache=null;
+  return removed;
 }
 // 2026-09-24.3 (user-approved suggestion #5): the remembered pairs grouped for display — connected
 // groups, so a remembered trio reads as ONE line (its three pairs would be noise), and matching how
 // autoLinkKnownSupersets chains them at build time. Order = order first remembered.
 function getRememberedSupersetGroups(){
-  const pairs=(Array.isArray(state.autoRoutineSupersetPairs)?state.autoRoutineSupersetPairs:[]).filter(pr=>Array.isArray(pr)&&pr.length===2&&pr[0]&&pr[1]);
-  const parent={};
-  const find=x=>{while(parent[x]!==x){parent[x]=parent[parent[x]];x=parent[x];}return x;};
-  pairs.forEach(pr=>{
-    const a=pr[0],b=pr[1];
-    if(!(a in parent))parent[a]=a;
-    if(!(b in parent))parent[b]=b;
-    const ra=find(a),rb=find(b);
-    if(ra!==rb)parent[ra]=rb;
+  // 2026-12-20: the usable known supersets - restricted to the exercises Auto Routine can pick (its pool, or every routine exercise when there is no pool), dropping the
+  // rest. A group left with 2 or more exercises is still a real combination you did. Only the biggest of nested ones is listed (a pair inside a known trio is implied by it).
+  const pool=_ssAutoPoolIdSet(),cand=new Map();
+  getKnownSupersetGroups().forEach(g=>{
+    const ids=g.ids.filter(id=>getExercise(id)&&(!pool||pool.has(id)));
+    if(ids.length<2||_ssIsExcluded(ids))return;
+    const key=ids.slice().sort().join('|');
+    let c=cand.get(key);if(!c){c={ids,uses:0,last:0};cand.set(key,c);}
+    c.uses++;if(g.when>c.last)c.last=g.when;
   });
-  const groups={},order=[];
-  Object.keys(parent).forEach(id=>{const r=find(id);if(!groups[r]){groups[r]=[];order.push(r);}groups[r].push(id);});
-  return order.map(r=>groups[r]);
+  const list=[...cand.values()];
+  const maximal=list.filter(c=>!list.some(o=>o!==c&&o.ids.length>c.ids.length&&c.ids.every(id=>o.ids.includes(id))));
+  maximal.sort((a,b)=>b.uses-a.uses||b.last-a.last||b.ids.length-a.ids.length);
+  _ssDisplayMeta=maximal;
+  return maximal.map(c=>c.ids);
 }
 function renderAutoSupersetsList(){
   const el=document.getElementById('auto-supersets-list');if(!el)return;
   const groups=getRememberedSupersetGroups();
   if(!groups.length){
-    el.innerHTML='<div class="small text3" style="padding:14px 0;text-align:center">Nothing remembered yet. Build a superset in an Auto Routine session and it shows up here.</div>';
+    el.innerHTML='<div class="small text3" style="padding:14px 0;text-align:center">No supersets found yet. Ones you build in routines, workouts or Auto Routine sessions show up here.</div>';
     return;
   }
   el.innerHTML=groups.map((ids,gi)=>{
+    const meta=_ssDisplayMeta[gi]||{uses:0,last:0};
     const names=ids.map(id=>{const e=getExercise(id);return escHtml(e?e.name:'(deleted exercise)');});
+    const when=meta.last?' \u00b7 last '+new Date(meta.last).toLocaleDateString('en-GB',{day:'numeric',month:'short'}):'';
     return '<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border)">'
       +'<div style="flex:1;min-width:0"><div class="bold" style="font-size:13px;line-height:1.35">'+names.join(' <span class="text3">+</span> ')+'</div>'
-      +'<div class="small text3">'+(ids.length>2?ids.length+'-exercise superset':'Pair')+'</div></div>'
+      +'<div class="small text3">'+(ids.length>2?ids.length+'-exercise superset':'Pair')+' \u00b7 used '+meta.uses+'\u00d7'+when+'</div></div>'
       +'<button class="btn btn-ghost btn-sm" style="flex-shrink:0" onclick="removeRememberedSupersetGroup('+gi+')">Forget</button></div>';
   }).join('');
 }
@@ -13220,7 +13268,7 @@ function removeRememberedSupersetGroup(gi){
   const ids=getRememberedSupersetGroups()[gi];if(!ids)return;
   const removed=forgetAutoRoutineSupersetAmong(ids);
   renderAutoSupersetsList();renderAutoSessionSupersetsRow();
-  if(removed.length)showUndoToast('Forgot this superset',()=>{
+  showUndoToast('Forgot this superset',()=>{
     restoreAutoRoutineSupersetPairs(removed);
     renderAutoSupersetsList();renderAutoSessionSupersetsRow();
   });
@@ -13233,25 +13281,144 @@ function autoLinkNewSessionExercise(newIdx){
   if(!activeWorkout||!isActiveAutoRoutineSession())return null;
   const exs=activeWorkout.exercises,me=exs[newIdx];
   if(!me||me.supersetGroup!=null)return null;
-  const partners=[];
-  exs.forEach((e,i)=>{if(i!==newIdx&&areExercisesSupersettedTogether(me.exId,e.exId))partners.push(i);});
-  if(!partners.length)return null;
-  const existing=partners.map(i=>exs[i].supersetGroup).find(g=>g!=null);
-  const gid=existing!=null?existing:uid();
-  me.supersetGroup=gid;
-  partners.forEach(i=>{if(exs[i].supersetGroup==null)exs[i].supersetGroup=gid;});
+  // 2026-12-20: joins an existing superset in this session only if the enlarged group is itself part of ONE superset you have really done; otherwise starts a new group
+  // with the not-yet-grouped exercises that were done together with this one. Never chains pairs from different supersets.
+  const byGroup={};
+  exs.forEach((e,i)=>{if(i!==newIdx&&e.supersetGroup!=null)(byGroup[e.supersetGroup]=byGroup[e.supersetGroup]||[]).push(e);});
+  let join=null;
+  Object.keys(byGroup).forEach(k=>{
+    const ids=byGroup[k].map(e=>e.exId).concat(me.exId);
+    if(_ssIsKnownSubset(ids)&&(!join||ids.length>join.n))join={gid:byGroup[k][0].supersetGroup,n:ids.length};
+  });
+  if(join){me.supersetGroup=join.gid;return join.gid;}
+  const ids=[me.exId],picked=[];
+  exs.forEach((e,i)=>{
+    if(i===newIdx||e.supersetGroup!=null)return;
+    if(_ssIsKnownSubset(ids.concat(e.exId))){ids.push(e.exId);picked.push(i);}
+  });
+  if(!picked.length)return null;
+  const gid=uid();
+  me.supersetGroup=gid;picked.forEach(i=>{exs[i].supersetGroup=gid;});
   return gid;
 }
-function areExercisesSupersettedTogether(exIdA,exIdB){
-  if(isAutoRoutineSupersetPairRemembered(exIdA,exIdB))return true;
-  return(state.routines||[]).some(r=>{
-    if(!r.supersetGroups)return false;
-    const idxA=(r.exerciseIds||[]).indexOf(exIdA);
-    const idxB=(r.exerciseIds||[]).indexOf(exIdB);
-    if(idxA<0||idxB<0)return false;
-    const groupA=r.supersetGroups[idxA],groupB=r.supersetGroups[idxB];
-    return groupA!=null&&groupA===groupB;
+// ── KNOWN SUPERSETS (2026-12-20, user: "just remember my previous superset combinations from the past and going forward ... I don't want the app to make up new
+// supersets as it doesn't understand my limitations") ──
+// A KNOWN GROUP is a set of exercises that was REALLY done together in one superset: a superset group in a saved routine; a superset group in a logged workout (scoped per
+// workout - group ids repeat from one workout to the next - and only exercises with a completed set count); or a group built by hand in an Auto Routine session
+// (state.autoRoutineSupersetPairs holds every pair of such a group, so the maximal cliques of those pairs ARE the groups).
+// Exercises only ever link if ALL of them were together in ONE known group. A SUBSET of a real group counts (a 4-exercise superset with only 2 of its exercises in the
+// session still links those 2), but pairs from different supersets are never chained into a bigger group - so nothing that wasn't really done can appear, and the size
+// of a linked group can never exceed what you have done (no cap needed). Forgotten combinations live in state.autoRoutineSupersetExcluded (arrays of exercise ids).
+let _ssKnownCache=null,_ssKnownAt=0,_ssKnownSig='',_ssDisplayMeta=[];
+function _ssSignature(){
+  const h=state.history||[],rs=state.routines||[],last=h.length?h[h.length-1]:null,first=h.length?h[0]:null;
+  return h.length+'|'+(last?(last.id||last.date||''):'')+'|'+(first?(first.id||first.date||''):'')+'|'+rs.length+'|'
+    +rs.map(r=>(r.exerciseIds||[]).join(',')+'/'+(r.supersetGroups||[]).join(',')).join(';')+'|'
+    +(state.autoRoutineSupersetPairs||[]).length+'|'+(state.autoRoutineSupersetExcluded||[]).length;
+}
+function _ssMaximalCliques(pairs){
+  const adj={};
+  (pairs||[]).forEach(pr=>{
+    if(!Array.isArray(pr)||pr.length!==2||!pr[0]||!pr[1]||pr[0]===pr[1])return;
+    (adj[pr[0]]=adj[pr[0]]||new Set()).add(pr[1]);
+    (adj[pr[1]]=adj[pr[1]]||new Set()).add(pr[0]);
   });
+  const out=[];
+  const bk=(R,P,X)=>{
+    if(!P.length&&!X.length){if(R.length>=2)out.push(R);return;}
+    let u=null,bestN=-1;
+    P.concat(X).forEach(v=>{const c=P.filter(p=>adj[v].has(p)).length;if(c>bestN){bestN=c;u=v;}});
+    P.filter(v=>!adj[u].has(v)).forEach(v=>{
+      const nb=adj[v];
+      bk(R.concat(v),P.filter(x=>nb.has(x)),X.filter(x=>nb.has(x)));
+      P=P.filter(x=>x!==v);X=X.concat(v);
+    });
+  };
+  bk([],Object.keys(adj),[]);
+  return out;
+}
+function getKnownSupersetGroups(){
+  const now=Date.now(),sig=_ssSignature();
+  if(_ssKnownCache&&_ssKnownSig===sig&&now-_ssKnownAt<2000)return _ssKnownCache;
+  const out=[];
+  const add=(ids,when,src)=>{const u=[...new Set((ids||[]).filter(Boolean))];if(u.length>=2)out.push({ids:u,when:when||0,src});};
+  (state.routines||[]).forEach(r=>{
+    const sg=r&&r.supersetGroups;if(!Array.isArray(sg))return;
+    const by={};
+    (r.exerciseIds||[]).forEach((id,i)=>{const g=sg[i];if(g!=null)(by[g]=by[g]||[]).push(id);});
+    Object.keys(by).forEach(g=>add(by[g],0,'routine'));
+  });
+  (state.history||[]).forEach(w=>{
+    if(!w||!Array.isArray(w.exercises))return;
+    const by={};
+    w.exercises.forEach(e=>{
+      if(!e||e.supersetGroup==null||!e.exId)return;
+      if(!(e.sets||[]).some(s=>s&&s.done))return; // planned but never actually done together
+      (by[e.supersetGroup]=by[e.supersetGroup]||[]).push(e.exId);
+    });
+    const t=Date.parse(w.date)||0;
+    Object.keys(by).forEach(g=>add(by[g],t,'history'));
+  });
+  _ssMaximalCliques(state.autoRoutineSupersetPairs).forEach(c=>add(c,0,'auto'));
+  _ssKnownCache=out;_ssKnownAt=now;_ssKnownSig=sig;
+  return out;
+}
+function _ssIsExcluded(ids){
+  const ex=state.autoRoutineSupersetExcluded;
+  if(!Array.isArray(ex)||!ex.length)return false;
+  return ex.some(E=>Array.isArray(E)&&ids.every(id=>E.includes(id)));
+}
+function _ssIsKnownSubset(ids){
+  const u=[...new Set(ids)];
+  if(u.length<2||_ssIsExcluded(u))return false;
+  return getKnownSupersetGroups().some(g=>u.every(id=>g.ids.includes(id)));
+}
+// Building a combination by hand again overrides an earlier Forget: every forgotten set that contained it is replaced by its parts that do NOT contain all of these exercises.
+function _ssReenableCombination(ids){
+  const ex=state.autoRoutineSupersetExcluded;
+  if(!Array.isArray(ex)||!ex.length)return false;
+  const u=[...new Set(ids)],next=[];let changed=false;
+  ex.forEach(E=>{
+    if(!Array.isArray(E)||!u.every(id=>E.includes(id))){next.push(E);return;}
+    changed=true;
+    u.forEach(id=>{const rest=E.filter(x=>x!==id);if(rest.length>=2)next.push(rest);});
+  });
+  if(changed){state.autoRoutineSupersetExcluded=next;_ssKnownCache=null;}
+  return changed;
+}
+function _ssAutoPoolIdSet(){
+  if(state.autoRoutinePool&&state.autoRoutinePool.length)return new Set(state.autoRoutinePool.filter(id=>getExercise(id)));
+  const s=new Set();
+  (state.routines||[]).forEach(r=>(r.exerciseIds||[]).forEach(id=>{if(getExercise(id))s.add(id);}));
+  return s.size?s:null;
+}
+// Which of these exercises link, and how: [[index,index,...],...] - disjoint groups of 2 or more, every one a subset of a known group. Biggest real combination first, then the one
+// used most often, then the most recent; whatever is left can still form a smaller real combination among the exercises not yet used.
+function planKnownSupersetLinks(exIds){
+  const pos={};
+  (exIds||[]).forEach((id,i)=>{if(id!=null&&!(id in pos))pos[id]=i;});
+  const groups=getKnownSupersetGroups(),used=new Set(),plan=[];
+  for(;;){
+    const cands=new Map();
+    groups.forEach(g=>{
+      const inS=g.ids.filter(id=>(id in pos)&&!used.has(id));
+      if(inS.length<2||_ssIsExcluded(inS))return;
+      const key=inS.slice().sort().join('|');
+      let c=cands.get(key);if(!c){c={ids:inS,uses:0,last:0};cands.set(key,c);}
+      c.uses++;if(g.when>c.last)c.last=g.when;
+    });
+    if(!cands.size)break;
+    let best=null;
+    cands.forEach(c=>{
+      if(!best||c.ids.length>best.ids.length||(c.ids.length===best.ids.length&&(c.uses>best.uses||(c.uses===best.uses&&c.last>best.last))))best=c;
+    });
+    plan.push(best.ids.map(id=>pos[id]).sort((a,b)=>a-b));
+    best.ids.forEach(id=>used.add(id));
+  }
+  return plan;
+}
+function areExercisesSupersettedTogether(exIdA,exIdB){
+  return exIdA!==exIdB&&_ssIsKnownSubset([exIdA,exIdB]);
 }
 // Superset-aware time estimate (2026-08-21, fix for a gap surfaced while reviewing this system:
 // the fill algorithm's per-exercise overhead (30s/exercise, representing setup/transition time)
@@ -13263,35 +13430,19 @@ function areExercisesSupersettedTogether(exIdA,exIdB){
 // exact same detection buildAutoSession's later linking step uses, computed BEFORE any linking
 // actually happens so it's available while the fill decision is still being made.
 function countSupersetAdjustedExerciseSlots(picks){
-  const assigned=new Array(picks.length).fill(false);
-  let groups=0;
-  for(let i=0;i<picks.length;i++){
-    if(assigned[i])continue;
-    groups++;assigned[i]=true;
-    for(let j=i+1;j<picks.length;j++){
-      if(assigned[j])continue;
-      if(areExercisesSupersettedTogether(picks[i].exId,picks[j].exId))assigned[j]=true;
-    }
-  }
-  return groups;
+  // slots = exercises minus the transitions a superset saves, using exactly the groups autoLinkKnownSupersets is about to make
+  let slots=picks.length;
+  planKnownSupersetLinks(picks.map(p=>p.exId)).forEach(g=>{slots-=g.length-1;});
+  return slots;
 }
-// Pairwise chaining (not just adjacent pairs) so a known 3+-exercise superset still links fully —
-// i is re-examined even once assigned, so a later exercise that's only linked to a middle member
-// of an existing group still correctly joins that same group instead of being missed.
+// 2026-12-20: linking uses planKnownSupersetLinks - each group is a subset of ONE superset you have really done (routines, logged workouts, ones built in Auto sessions),
+// never pairs chained together from different supersets. Group ids stay numeric (1, 2, ...) as before.
 function autoLinkKnownSupersets(exercises){
   let nextGroupId=1;
-  const assigned={};
-  for(let i=0;i<exercises.length;i++){
-    for(let j=i+1;j<exercises.length;j++){
-      if(assigned[j])continue;
-      if(areExercisesSupersettedTogether(exercises[i].exId,exercises[j].exId)){
-        const group=assigned[i]||(nextGroupId++);
-        exercises[i].supersetGroup=group;
-        exercises[j].supersetGroup=group;
-        assigned[i]=group;assigned[j]=group;
-      }
-    }
-  }
+  planKnownSupersetLinks(exercises.map(e=>e.exId)).forEach(g=>{
+    const gid=nextGroupId++;
+    g.forEach(i=>{exercises[i].supersetGroup=gid;});
+  });
   return exercises;
 }
 // Adjacency reorder (2026-08-21, fix for a real UX gap): linking works regardless of array
@@ -14658,27 +14809,31 @@ function finishSetSlot(exIdx,setIdx,opts){
     const exDat=getExercise(exId);
     // REST TIMING. Auto Routine rule of 2026-09-21 (user's explicit request), extended to EVERY workout on 2026-12-11 ("No rest between supersets only between a
     // round of supersets"): no timer between exercises inside a superset — only once the round is complete. Defaults (2026-12-15): 120s compounds, 90s other
-    // isolation work, 60s calves/tibialis — all editable in Settings. A custom rest (routine exercise → routine → the exercise's own) replaces the default for working sets; a round rests for the longest custom time in its group.
+    // isolation work, 60s calves/tibialis — all editable in Settings. A custom rest (routine exercise → routine → the exercise's own) replaces the default for working sets; after a superset round the rest follows the exercise you do next.
     const isAutoSession=isActiveAutoRoutineSession();
     const isCompound=!!(exDat&&COMPOUND_MUSCLES.includes(exDat.muscle)&&!ISOLATION_NAME_RE.test(exDat.name||''));
     let restSecs=resolveRestSecs(exDat,set,ex); // routine exercise → routine → the exercise's own time → your default for its type (see REST TIMES)
     let fireTimer=true;
+    let startBetween=false;
     if(ex.supersetGroup!=null){
-      // 2026-12-11 (user: "No rest between supersets only between a round of supersets"): in EVERY workout, not just Auto Routine, the rest timer starts only once the
-      // round is complete — no other exercise in the group still has an unfinished set in this same slot — so ticking A then B rests once, after B. A partner marked
-      // finished early doesn't hold it back. The end-of-round rest is the exercise's normal one (the old 60s cap existed because it fired after every set).
+      // 2026-12-11 (user: "No rest between supersets only between a round of supersets"): in EVERY workout the rest timer starts only once the round is complete — no other
+      // exercise in the group still has an unfinished set in this same slot. A partner marked finished early doesn't hold it back.
+      // 2026-12-19 (user): INSIDE a round, between its exercises, a stopwatch counts up (no rest, no alarm) so you can see how long you take to switch; and the rest after a
+      // round is based on the exercise you'll do NEXT — the group's first exercise for another round, otherwise the next exercise in the workout — not the one just done.
       const roundOpen=!!groupIdxs&&groupIdxs.some(gi=>{
         if(gi===exIdx)return false;
         const pe=activeWorkout.exercises[gi];if(!pe||pe.finished)return false;
         const ps=pe.sets[setIdx];return !!(ps&&!ps.done);
       });
       fireTimer=!roundOpen;
+      startBetween=roundOpen&&state.supersetBetween!=='off';
       if(fireTimer&&groupIdxs&&(!set.type||set.type==='normal')){
-        const ov=groupIdxs.map(gi=>activeWorkout.exercises[gi]).filter(Boolean).map(restCustomFor).filter(v=>v>0);
-        if(ov.length)restSecs=Math.max(...ov);
+        const nx=nextExerciseAfterRound(setIdx,groupIdxs),nd=nx&&getExercise(nx.exId);
+        if(nd)restSecs=resolveRestSecs(nd,{type:'normal'},nx);
       }
     }
-    if(fireTimer){const up=restCountUpFor(ex);startRestTimer(restSecs,(up&&ex.supersetGroup!=null)?'Superset rest':undefined,{countUp:up});}
+    if(fireTimer){const up=restCountUpFor(ex);startRestTimer(restSecs,(up&&ex.supersetGroup!=null)?'Superset rest':undefined,{countUp:up});set.restTarget=restSecs;set.restKind=up?'rest-countup':'rest';} // 2026-12-20: the rest target used is saved on the set
+    else if(startBetween){startRestTimer(0,'Between exercises',{stopwatch:true});set.restKind='between';}
   }
   checkExerciseFeedbackTrigger(exIdx);
   try{reconcileRampExtraSets();}catch(e){console.error('reconcileRampExtraSets failed, skipping:',e);}
@@ -14698,7 +14853,7 @@ function reconcileRampExtraSets(){
   if(!activeWorkout||!activeWorkout.exercises)return;
   if(!activeMesoContext)return;
   const m=state.mesocycles[activeMesoContext.mesoIdx];
-  if(!m||!activeWorkout.sourceRoutineId)return;
+  if(!m||m.plainMode||!activeWorkout.sourceRoutineId)return;
   const liveSuggestions=getMesoVolumeSuggestions(m,activeWorkout.sourceRoutineId,true);
   const stillNeeded={};
   (liveSuggestions||[]).forEach(s=>{if(s.action==='add_set')stillNeeded[s.muscle]=true;});
@@ -14780,6 +14935,7 @@ function toggleSetDone(exIdx,setIdx){
     }
   }
   set.done=!set.done;
+  if(set.done)set.doneAt=Date.now();else{delete set.doneAt;delete set.restTarget;delete set.restKind;} // 2026-12-20: every completed set is time-stamped (feeds the CSV timings)
   if(navigator.vibrate)navigator.vibrate(set.done?12:8);
   // 2026-08-15 fix: unticking a set makes the exercise no longer "finished" — if its feedback
   // panel already popped open (e.g. it was the exercise's only/last set), it needs to close again
@@ -15419,14 +15575,14 @@ function ungroupSuperset(gid){
   activeWorkout.exercises.forEach(e=>{if(e.supersetGroup!=null&&String(e.supersetGroup)===g){members.push({exId:e.exId,gid:e.supersetGroup});e.supersetGroup=null;}});
   // 2026-09-24: ungrouping inside an Auto Routine session also un-remembers that pairing, otherwise a
   // pair the user has decided against would be re-linked every session with no way to stop it. Only
-  // the remembered pairs are touched — a pairing that comes from a saved routine is unaffected.
+  // the remembered pairs are removed. 2026-12-20: the combination is also recorded as excluded, so the same superset coming back from a saved routine or a logged workout is not re-linked either.
   let forgotten=[];
   if(isActiveAutoRoutineSession()&&members.length>1){
     try{forgotten=forgetAutoRoutineSupersetAmong(members.map(m=>m.exId));}
     catch(e){console.error('forgetting superset failed:',e);}
   }
   renderActiveWorkout();
-  if(forgotten.length)showUndoToast('Won\'t auto-link these in future',()=>{
+  if(forgotten.length||forgotten.excluded)showUndoToast('Won\'t auto-link these in future',()=>{
     restoreAutoRoutineSupersetPairs(forgotten);
     if(activeWorkout){
       activeWorkout.exercises.forEach(e=>{const m=members.find(x=>x.exId===e.exId);if(m&&e.supersetGroup==null)e.supersetGroup=m.gid;});
@@ -16396,11 +16552,11 @@ function playTimerSound(){
     });
   }catch(e){/* audio not available — vibration still fires */}
 }
-// COUNT-UP REST (2026-12-18, user: "instead of a countdown between supersets can the time go up so I can see how long I take between superset sets"): with {countUp:true}
-// the bar shows time elapsed since the rest began, with the rest time as the aim — it chimes once when it reaches it, then keeps counting (red, "0:23 over") until you
-// log the next set or tap Skip. -30s/+30s move the aim. Supersets count up by default, normal sets count down; both are choices in Settings (state.restStyleSuperset /
-// state.restStyleNormal — see restCountUpFor).
-function restCountUpFor(ex){return ex&&ex.supersetGroup!=null?state.restStyleSuperset!=='down':state.restStyleNormal==='up';}
+// TIMER MODES. Countdown (default). Count-up (2026-12-18): shows time elapsed since the rest began, with the rest time as the aim — chimes once at the aim, then keeps
+// counting (red, "+0:23") until you log the next set or tap Skip; -30s/+30s move the aim. Stopwatch (2026-12-19, user: the count-up is for the time BETWEEN the exercises of
+// a superset): plain elapsed time, no aim, no alarm, no +/-30s; ends when you log the next exercise's set. Choices live in Settings (state.supersetBetween,
+// state.restStyleSuperset, state.restStyleNormal).
+function restCountUpFor(ex){return ex&&ex.supersetGroup!=null?state.restStyleSuperset==='up':state.restStyleNormal==='up';}
 function fmtClock(sec){return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');}
 function startRestTimer(seconds,label,opts){
   try{
@@ -16408,13 +16564,14 @@ function startRestTimer(seconds,label,opts){
     if(sharedAudioCtx.state==='suspended')sharedAudioCtx.resume();
   }catch(e){/* audio not available — vibration still fires */}
   if(restTimer)clearInterval(restTimer);
-  restCountUp=!!(opts&&opts.countUp);restLabelBase=label||'Rest Timer';
-  if(restCountUp){restStartTime=Date.now();restTargetSecs=seconds;restUpAlerted=false;restEndTime=restStartTime+seconds*1000;} // restEndTime = the aim, so the visibility catch-up below still works
+  restStopwatch=!!(opts&&opts.stopwatch);restCountUp=!!(opts&&(opts.countUp||opts.stopwatch));restLabelBase=label||'Rest Timer';
+  if(restCountUp){restStartTime=Date.now();restTargetSecs=restStopwatch?0:seconds;restUpAlerted=restStopwatch;restEndTime=restStartTime+seconds*1000;} // restEndTime = the aim, so the visibility catch-up below still works
   else restEndTime=Date.now()+seconds*1000; // authoritative source of truth — see tick()/onVisible() below
   restRemaining=seconds;
   document.getElementById('timer-bar-label').textContent=restLabelBase;
   const bar=document.getElementById('timer-bar');
   bar.style.display='flex';
+  bar.querySelectorAll('button').forEach(b=>{if((b.getAttribute('onclick')||'').indexOf('addTimer')===0)b.style.display=restStopwatch?'none':'';});
   updateTimerDisplay();
   // Force reflow so transition plays
   bar.getBoundingClientRect();
@@ -16428,6 +16585,7 @@ function startRestTimer(seconds,label,opts){
 // true remaining time instead of compounding the drift.
 function restTimerTick(){
   if(restCountUp){
+    if(restStopwatch){updateTimerDisplay();return;}
     const left=restTargetSecs-Math.floor((Date.now()-restStartTime)/1000);restRemaining=left;
     if(!restUpAlerted&&left<=0){restUpAlerted=true;fireTimerCompleteAlert();}
     else if(left>0&&left<=3)playTimerTick();
@@ -16441,6 +16599,7 @@ function updateTimerDisplay(){
   if(restCountUp){
     const el=Math.max(0,Math.floor((Date.now()-restStartTime)/1000)),over=el-restTargetSecs;
     document.getElementById('timer-display').textContent=fmtClock(el);
+    if(restStopwatch){document.getElementById('timer-display').style.color='var(--text)';document.getElementById('timer-bar-label').textContent=restLabelBase;return;}
     document.getElementById('timer-display').style.color=over>=0?'var(--red)':'var(--accent)';
     document.getElementById('timer-bar-label').textContent=restLabelBase+(over>=0?' · +'+fmtClock(over):' · aim '+fmtClock(restTargetSecs));
     return;
@@ -16450,6 +16609,7 @@ function updateTimerDisplay(){
   document.getElementById('timer-display').style.color=restRemaining<=10?'var(--red)':'var(--accent)';
 }
 function addTimer(s){
+  if(restStopwatch)return; // nothing to adjust on a stopwatch
   if(restCountUp){ // moves the aim, not the clock
     restTargetSecs=Math.max(5,restTargetSecs+s);restEndTime=restStartTime+restTargetSecs*1000;
     restUpAlerted=(Date.now()-restStartTime)>=restTargetSecs*1000;
@@ -16462,7 +16622,8 @@ function addTimer(s){
 }
 function stopTimer(){
   if(restTimer){clearInterval(restTimer);restTimer=null;}
-  restEndTime=null;restCountUp=false;
+  restEndTime=null;restCountUp=false;restStopwatch=false;
+  {const tb=document.getElementById('timer-bar');if(tb)tb.querySelectorAll('button').forEach(b=>{b.style.display='';});}
   const bar=document.getElementById('timer-bar');
   bar.classList.remove('visible');
   setTimeout(()=>{if(!bar.classList.contains('visible'))bar.style.display='none';},320);
@@ -16896,8 +17057,10 @@ function confirmFinishWorkout(){
       repeat:(mForTag.repeatsDone||0)+1,
       repeatTotal:mForTag.mesoRepeats||0
     }:null;
-    const workout={id:uid(),name,date:new Date().toISOString(),
-      duration:Math.floor((Date.now()-activeWorkout.startTime)/1000),
+    const _finishMs=Date.now(),_durSecs=Math.floor((_finishMs-activeWorkout.startTime)/1000),_pausedSecs=Math.min(_durSecs,Math.max(0,Math.round((activeWorkout.pausedMs||0)/1000)));
+    const workout={id:uid(),name,date:new Date(_finishMs).toISOString(),
+      duration:_durSecs,
+      startedAt:new Date(activeWorkout.startTime).toISOString(),endedAt:new Date(_finishMs).toISOString(),pausedSecs:_pausedSecs,activeSecs:Math.max(0,_durSecs-_pausedSecs),pauses:(activeWorkout.pauses||[]).slice(0,40), // 2026-12-20: start/end and active time (duration minus paused time)
       notes:activeWorkout.notes||'',exercises:cleanExercises,
       routineId:activeWorkout.sourceRoutineId||null,
       mesoId:activeMesoContext?state.mesocycles[activeMesoContext.mesoIdx]?.id:null,
@@ -17138,6 +17301,7 @@ function pauseWorkout(){
   }
 }
 function endWorkout(){
+  pefPanelOpenIdxs.clear();pefDraft={}; // open/unanswered feedback panels belong to the workout they were opened in — a new one never inherits them
   // Do the actual discard first and unconditionally — this is the part that must never fail to
   // run, since it's what stops Discard/Finish from silently "doing nothing" and what stops the
   // resume draft from reappearing forever. Everything after this is just UI cleanup.
@@ -18157,7 +18321,13 @@ function enterHistoryEditMode(){
 function saveHistoryEdit(){
   const w=(state.history||[]).find(h=>h&&h.id===historyEditWorkoutId);if(!w)return;
   const mins=parseFloat(document.getElementById('history-edit-duration').value);
-  if(mins>=0)w.duration=Math.round(mins*60);
+  if(mins>=0){
+    const _prevMin=Math.round((Number(w.duration)||0)/60);
+    if(mins!==_prevMin){ // a hand-corrected duration also corrects start time and active time (2026-12-20)
+      w.duration=Math.round(mins*60);w.activeSecs=w.duration;w.pausedSecs=0;w.pauses=[];
+      const _end=Date.parse(w.endedAt||w.date);if(_end)w.startedAt=new Date(_end-w.duration*1000).toISOString();
+    }
+  }
   document.querySelectorAll('#history-detail-body [data-hfield]').forEach(inp=>{
     const exIdx=+inp.dataset.hex,setIdx=+inp.dataset.hset,field=inp.dataset.hfield;
     const ex=w.exercises[exIdx];if(!ex||!ex.sets[setIdx])return;
@@ -18216,17 +18386,51 @@ function drawHistoryTrendSparkline(canvasId,exId,cutoffDate){
   const lastX=pad+(points.length-1)*xS,lastY=yOf(points[points.length-1]);
   ctx.beginPath();ctx.fillStyle='rgb('+accentRgb+')';ctx.arc(lastX,lastY,2.5,0,Math.PI*2);ctx.fill();
 }
+// ── CSV TIMING COLUMNS (2026-12-20, user: exports should say when each session happened and how long each session, set and exercise took) ──
+// Appended AFTER the original columns so the existing layout is untouched. Local time of this device. Sessions logged before this build have no per-set times: their set,
+// exercise and rest columns stay blank, and their StartTime is worked out as EndTime minus the recorded duration (TimeSource = estimated).
+//   SecsSincePrevSet = time since the previous completed set (the session start for the first set): work + rest + setup, and for a superset the partner exercise too.
+//   ExerciseMin      = for an exercise that is NOT in a superset: time from the previous completed set (or session start) to this exercise's last completed set.
+//   SupersetMin      = the same but for a whole superset group, shown on each member - supersets interleave, so their time can't be split per exercise.
+//   SlotSets         = completed sets in that exercise / superset (ExerciseMin or SupersetMin divided by this is the time per set).
+//   RestTarget/RestKind = the rest the timer was set to after this set (kind 'between' = the stopwatch between superset exercises, no target).
+function csvTimeOnly(ms){return ms?new Date(ms).toLocaleTimeString('en-GB',{hour12:false}):'';}
+function csvWorkoutTiming(w){
+  const endMs=Date.parse(w.endedAt||w.date)||0,dur=Number(w.duration)||0,hasStart=!!w.startedAt;
+  const startMs=hasStart?(Date.parse(w.startedAt)||0):((endMs&&dur)?endMs-dur*1000:0);
+  const exs=w.exercises||[],timed=[];
+  exs.forEach((ex,ei)=>{if(!ex)return;(ex.sets||[]).forEach((s,si)=>{if(s&&s.done&&s.doneAt)timed.push({ei,si,t:s.doneAt});});});
+  timed.sort((a,b)=>a.t-b.t);
+  const pauses=Array.isArray(w.pauses)?w.pauses:[];
+  const net=(a,b)=>{let ms=b-a;pauses.forEach(p=>{const lo=Math.max(a,p.from),hi=Math.min(b,p.to);if(hi>lo)ms-=hi-lo;});return Math.max(0,ms);}; // time between two moments minus any Pause for later in between
+  const gap={};let prev=startMs;
+  timed.forEach(x=>{gap[x.ei+'.'+x.si]=prev?Math.round(net(prev,x.t)/1000):'';prev=x.t;});
+  const slotKey=ei=>{const ex=exs[ei];return ex&&ex.supersetGroup!=null?'g'+ex.supersetGroup:'e'+ei;};
+  const slots={};
+  timed.forEach(x=>{const k=slotKey(x.ei),sl=slots[k]||(slots[k]={first:x.t,last:x.t,n:0});if(x.t<sl.first)sl.first=x.t;if(x.t>sl.last)sl.last=x.t;sl.n++;});
+  let prevEnd=startMs;
+  Object.keys(slots).sort((a,b)=>slots[a].first-slots[b].first).forEach(k=>{const sl=slots[k];sl.min=prevEnd?Math.round(net(prevEnd,sl.last)/6000)/10:'';prevEnd=sl.last;});
+  const src=hasStart?'recorded':((endMs&&dur)?'estimated':'');
+  const start=csvTimeOnly(startMs),end=csvTimeOnly(endMs);
+  const sessMin=dur?Math.round(dur/6)/10:'',activeMin=(w.activeSecs!=null)?Math.round(w.activeSecs/6)/10:'';
+  return{cols(ei,si,s){
+    const ex=exs[ei],grouped=!!(ex&&ex.supersetGroup!=null),sl=slots[slotKey(ei)],g=gap[ei+'.'+si];
+    return[src,start,end,sessMin,activeMin,s.doneAt?csvTimeOnly(s.doneAt):'',g===undefined?'':g,
+      (sl&&!grouped)?sl.min:'',(sl&&grouped)?sl.min:'',sl?sl.n:'',s.restTarget!=null?s.restTarget:'',s.restKind||'',s.repsL!=null?s.repsL:'',s.repsR!=null?s.repsR:''];
+  }};
+}
 function exportHistory(){
   if(!state.history.length){alert('No workout history to export.');return;}
-  const rows=[['Date','Workout','Exercise','Set','Type','Weight(kg)','Reps','Effort','Mode','Volume','Notes']];
+  const rows=[['Date','Workout','Exercise','Set','Type','Weight(kg)','Reps','Effort','Mode','Volume','Notes','TimeSource','StartTime','EndTime','SessionMin','ActiveMin','SetDoneTime','SecsSincePrevSet','ExerciseMin','SupersetMin','SlotSets','RestTarget','RestKind','RepsL','RepsR']];
   (state.history||[]).forEach(w=>{
     if(!w)return;
     const date=new Date(w.date).toLocaleDateString('en-GB');
-    (w.exercises||[]).forEach(ex=>{
+    const tm=csvWorkoutTiming(w);
+    (w.exercises||[]).forEach((ex,exIdx)=>{
       if(!ex)return;
       const exData=getExercise(ex.exId);
       const modeLbl=ex.useRIR?'RIR':'RPE';
-      (ex.sets||[]).forEach((s,i)=>{if(s&&s.done)rows.push([date,w.name,exData?exData.name:'?',i+1,s.type||'normal',s.weight||0,s.reps||0,s.rpe!=null?s.rpe:'',s.rpe!=null?modeLbl:'',((s.weight||0)*(s.reps||0)).toFixed(0),w.notes||'']);});
+      (ex.sets||[]).forEach((s,i)=>{if(s&&s.done)rows.push([date,w.name,exData?exData.name:'?',i+1,s.type||'normal',s.weight||0,s.reps||0,s.rpe!=null?s.rpe:'',s.rpe!=null?modeLbl:'',((s.weight||0)*(s.reps||0)).toFixed(0),w.notes||''].concat(tm.cols(exIdx,i,s)));});
     });
   });
   const csv=rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\n');
