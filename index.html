@@ -215,9 +215,9 @@ body.kp-open #exercises-container{padding-bottom:calc(var(--kp-h,240px) + 90px);
 .kp-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;}
 .kp-grid button{height:44px;border:1px solid var(--border);border-radius:10px;background:var(--bg3);color:var(--text);font-size:18px;font-weight:700;font-family:inherit;touch-action:manipulation;}
 .kp-grid button.kp-go{background:var(--accent);border-color:var(--accent);color:#111;font-size:15px;}
-.set-input.kp-active{outline:2px solid var(--accent);}
+.set-input.kp-active,.rpe-input.kp-active{outline:2px solid var(--accent);}
 /* readonly + no selection: Android opened its own keyboard and copy/paste bar over the keypad (user's screenshot) */
-#exercises-container .set-input[readonly]{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;}
+#exercises-container :is(.set-input,.rpe-input)[readonly]{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;}
 body.kp-open .timer-bar{padding:4px 14px;}
 body.kp-open .timer-bar>div:first-child{display:flex;align-items:baseline;gap:10px;}
 body.kp-open .timer-bar>div:first-child *{font-size:15px!important;margin:0!important;}
@@ -874,7 +874,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-23.6</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-23.7</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -10298,13 +10298,15 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)flushWorkou
 window.addEventListener('pagehide',flushWorkoutDraft);
 // 2026-12-23 (user: "the keyboard gets in the way a lot"): a slim keypad for the workout's kg / reps boxes. The boxes have inputmode="none", so the phone keyboard stays down.
 let kpInput=null,kpBuf='',kpFresh=true;
+function kpIsEffort(inp){return inp.classList.contains('rpe-input');}
 function openSetKeypad(inp){
   if(kpInput)kpInput.classList.remove('kp-active');
   kpInput=inp;kpBuf=inp.value;kpFresh=true;inp.classList.add('kp-active');
   const card=inp.closest('.exercise-card'),row=inp.closest('tr');
   const name=card&&card.querySelector('.exercise-name,.exercise-card-title');
   const reps=[...row.querySelectorAll('.set-input:not([data-dec])')];
-  const field=inp.dataset.dec?'kg':reps.length>1?(reps.indexOf(inp)===0?'left reps':'right reps'):'reps';
+  const eff=kpIsEffort(inp);
+  const field=eff?(card&&[...card.querySelectorAll('th')].some(h=>h.textContent.trim()==='RIR')?'RIR':'RPE'):inp.dataset.dec?'kg':reps.length>1?(reps.indexOf(inp)===0?'left reps':'right reps'):'reps';
   const setNo=row.cells[0]&&row.cells[0].textContent.trim();
   document.getElementById('kp-label').textContent=(name?name.textContent.replace(/\s*›\s*$/,'')+' · ':'')+(setNo?'set '+setNo+' · ':'')+field;
   document.body.classList.add('kp-open');
@@ -10317,9 +10319,10 @@ function closeSetKeypad(){
 }
 function kpWrite(v){
   kpBuf=v;kpInput.value=v.replace(/\.$/,'');
-  kpInput.dispatchEvent(new Event('change',{bubbles:true}));
+  kpInput.dispatchEvent(new Event(kpIsEffort(kpInput)?'input':'change',{bubbles:true})); // the effort box listens for 'input'
 }
 function kpStep(){
+  if(kpIsEffort(kpInput))return 1;
   if(!kpInput.dataset.dec)return 1;
   const card=kpInput.closest('.exercise-card'),t=card?[...card.querySelectorAll('.exercise-name,.exercise-meta')].map(e=>e.textContent).join(' '):''; // not the whole card: its setup hint mentions "cable"
   return /dumbbell/i.test(t)?2:/cable/i.test(t)?5:2.5;
@@ -10328,10 +10331,10 @@ function kpPress(k){
   if(!kpInput||!kpInput.isConnected){closeSetKeypad();return;}
   if(k==='plus'||k==='minus'){
     const base=parseFloat(kpInput.value||kpInput.placeholder)||0;
-    kpWrite(String(Math.max(0,Math.round((base+(k==='plus'?1:-1)*kpStep())*100)/100)));kpFresh=true;return;
+    kpWrite(String(Math.min(kpIsEffort(kpInput)?10:9999,Math.max(0,Math.round((base+(k==='plus'?1:-1)*kpStep())*100)/100))));kpFresh=true;return;
   }
   if(k==='next'){
-    const all=[...document.querySelectorAll('#exercises-container .set-input')];
+    const all=[...document.querySelectorAll('#exercises-container :is(.set-input,.rpe-input)')];
     const n=all[all.indexOf(kpInput)+1];if(n)n.focus();else closeSetKeypad();return;
   }
   if(k==='tick'){
@@ -10342,19 +10345,20 @@ function kpPress(k){
   if(k==='del')v=kpFresh?'':v.slice(0,-1);
   else if(k==='.'){if(!kpInput.dataset.dec||v.includes('.'))return;v=(v||'0')+'.';}
   else if(v.replace('.','').length<5)v+=k;
+  if(kpIsEffort(kpInput)&&parseFloat(v)>10)v=k; // effort tops out at 10
   kpFresh=false;kpWrite(v);
 }
 document.getElementById('set-keypad').addEventListener('pointerdown',e=>e.preventDefault()); // keeps the box focused
 document.getElementById('set-keypad').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(b)kpPress(b.dataset.k);});
-document.getElementById('exercises-container').addEventListener('contextmenu',e=>{if(e.target.matches('.set-input'))e.preventDefault();});
+document.getElementById('exercises-container').addEventListener('contextmenu',e=>{if(e.target.matches('.set-input,.rpe-input'))e.preventDefault();});
 document.addEventListener('focusin',e=>{
-  if(e.target.matches&&e.target.matches('#exercises-container .set-input[inputmode="none"]'))openSetKeypad(e.target);
+  if(e.target.matches&&e.target.matches('#exercises-container :is(.set-input,.rpe-input)[inputmode="none"]'))openSetKeypad(e.target);
   else if(kpInput)closeSetKeypad();
 });
 // judged by where the finger went DOWN: opening the keypad shifts the page, so the click itself can land elsewhere
 let kpDownTarget=null;
 document.addEventListener('pointerdown',e=>{kpDownTarget=e.target;},true);
-document.addEventListener('click',e=>{const t=kpDownTarget||e.target;kpDownTarget=null;if(kpInput&&!t.closest('#set-keypad,#exercises-container .set-input'))closeSetKeypad();},true);
+document.addEventListener('click',e=>{const t=kpDownTarget||e.target;kpDownTarget=null;if(kpInput&&!t.closest('#set-keypad,#exercises-container :is(.set-input,.rpe-input)'))closeSetKeypad();},true);
 // 3. one-line header once the workout is scrolled
 (()=>{
   const box=document.getElementById('exercises-container'),head=document.querySelector('#screen-workout .workout-header');
