@@ -204,6 +204,21 @@ select option{background:var(--bg3);}textarea{resize:none;min-height:70px;}
 .add-set-pill-workout:active{background:var(--accent2)3d;}
 .timer-bar{position:fixed;bottom:56px;left:0;right:0;background:var(--bg3);border-top:2px solid var(--accent);padding:10px 20px;display:flex;align-items:center;gap:14px;z-index:100;transform:translateY(100%);transition:transform 0.3s ease;}
 .timer-bar.visible{transform:translateY(0);}
+/* 2026-12-23: FORGE's own workout keypad, and a one-line workout header while scrolled or typing */
+#set-keypad{display:none;position:fixed;left:0;right:0;bottom:0;z-index:150;background:var(--bg2);border-top:1px solid var(--border);padding:6px 8px calc(8px + env(safe-area-inset-bottom,0px));}
+body.kp-open #set-keypad{display:block;}
+body.kp-open #workout-actions-bar{display:none;}
+body.kp-open .timer-bar{bottom:var(--kp-h,240px);}
+body.kp-open #exercises-container{padding-bottom:calc(var(--kp-h,240px) + 90px);}
+.kp-top{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--text2);padding:0 4px 6px;}
+.kp-top button{background:none;border:none;color:var(--text2);font-size:13px;padding:4px 8px;}
+.kp-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;}
+.kp-grid button{height:44px;border:1px solid var(--border);border-radius:10px;background:var(--bg3);color:var(--text);font-size:18px;font-weight:700;font-family:inherit;touch-action:manipulation;}
+.kp-grid button.kp-go{background:var(--accent);border-color:var(--accent);color:#111;font-size:15px;}
+.set-input.kp-active{outline:2px solid var(--accent);}
+.workout-header.compact,body.kp-open .workout-header{padding-top:8px;padding-bottom:8px;}
+.workout-header.compact>*:not(.workout-stats),body.kp-open .workout-header>*:not(.workout-stats){display:none!important;}
+.workout-header.compact .workout-stats,body.kp-open .workout-header .workout-stats{margin:0;}
 .timer-display{font-family:'DM Mono',monospace;font-size:28px;font-weight:500;color:var(--accent);flex:1;}
 .timer-label{font-size:11px;color:var(--text2);text-transform:uppercase;letter-spacing:0.5px;}
 .history-item{padding:16px 20px;border-bottom:1px solid var(--border);cursor:pointer;transition:background 0.1s;}
@@ -495,6 +510,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
   <div class="scroll pb" id="home-scroll" style="display:flex;flex-direction:column;padding-top:6px;">
     <div id="paused-workout-banner" style="order:-1"></div>
     <div id="google-sync-banner" style="order:-1"></div>
+    <div id="backup-warning" style="order:-1"></div>
     <div class="home-sec" id="home-sec-meso" data-home-key="meso">
       <div id="active-meso-hero"></div>
     </div>
@@ -580,7 +596,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
     <input id="workout-notes" placeholder="Session notes..." style="margin-top:6px;font-size:12px;padding:6px 10px;background:var(--bg3);border:1px solid var(--border);border-radius:8px"/>
   </div>
   <div class="scroll pb" id="exercises-container"><div style="height:10px"></div></div>
-  <div style="padding:0 16px 10px;background:var(--bg);border-top:1px solid var(--border);flex-shrink:0">
+  <div id="workout-actions-bar" style="padding:0 16px 10px;background:var(--bg);border-top:1px solid var(--border);flex-shrink:0">
     <div style="display:flex;gap:7px">
       <button class="btn btn-ghost flex-1" onclick="openAddExerciseModal()">＋ Exercise</button>
       <button class="btn btn-orange flex-1" onclick="openSupersetModal()">🔗 Super</button>
@@ -597,6 +613,15 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
 </div>
 
 <!-- TIMER BAR -->
+<div id="set-keypad" aria-label="Number keypad">
+  <div class="kp-top"><span id="kp-label"></span><button type="button" onclick="closeSetKeypad()">Close ⌄</button></div>
+  <div class="kp-grid">
+    <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button><button data-k="plus">+</button>
+    <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button><button data-k="minus">−</button>
+    <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button><button data-k="next">Next</button>
+    <button data-k=".">.</button><button data-k="0">0</button><button data-k="del">⌫</button><button data-k="tick" class="kp-go">✓ Set</button>
+  </div>
+</div>
 <div class="timer-bar" id="timer-bar" style="display:none">
   <div><div class="timer-label" id="timer-bar-label">Rest Timer</div><div class="timer-display" id="timer-display">0:00</div></div>
   <button class="btn btn-ghost btn-sm" onclick="addTimer(-30)">-30s</button>
@@ -610,6 +635,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
     <div><div class="topbar-title">History</div><div class="topbar-sub">Your past workouts</div></div>
     <button class="icon-btn" onclick="exportHistory()" title="Export CSV">📤</button>
   </div>
+  <div class="review-window-toggle" style="flex-shrink:0;padding-top:10px;padding-bottom:6px"><div class="sort-chip" onclick="switchTab('review')">Insights</div><div class="sort-chip active" onclick="switchTab('history')">History</div><div class="sort-chip" onclick="switchTab('measurements')">Body</div></div>
   <div class="scroll pb" id="history-list"></div>
   <div class="bottom-nav" id="nav-history"></div>
 </div>
@@ -644,6 +670,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
 <!-- REVIEW -->
 <div class="screen" id="screen-review">
   <div class="topbar"><div><div class="topbar-title">Review</div><div class="topbar-sub">Muscle balance &amp; insights</div></div></div>
+  <div class="review-window-toggle" style="flex-shrink:0;padding-top:10px;padding-bottom:6px"><div class="sort-chip active" onclick="switchTab('review')">Insights</div><div class="sort-chip" onclick="switchTab('history')">History</div><div class="sort-chip" onclick="switchTab('measurements')">Body</div></div>
   <div class="scroll pb" id="review-content"></div>
   <div class="bottom-nav" id="nav-review"></div>
 </div>
@@ -840,7 +867,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-23.2</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-23.5</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -1401,6 +1428,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
   <div class="topbar">
     <div><div class="topbar-title">Measurements</div><div class="topbar-sub">Body weight & tape measurements</div></div>
   </div>
+  <div class="review-window-toggle" style="flex-shrink:0;padding-top:10px;padding-bottom:6px"><div class="sort-chip" onclick="switchTab('review')">Insights</div><div class="sort-chip" onclick="switchTab('history')">History</div><div class="sort-chip active" onclick="switchTab('measurements')">Body</div></div>
   <div class="scroll pb">
     <div style="padding:0 20px">
       <div id="meas-summary-card" style="background:var(--bg2);border:1px solid var(--border);border-radius:16px;padding:16px;margin:12px 0 16px"></div>
@@ -3313,14 +3341,14 @@ function showPRToast(name){
 const NAV_HTML='<div class="nav-item" data-tab="home" onclick="switchTab(\'home\')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>Home</div>'
 +'<div class="nav-item" data-tab="routines" onclick="switchTab(\'routines\')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>Routines</div>'
 +'<div class="nav-item" data-tab="mesocycles" onclick="switchTab(\'mesocycles\')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9"/><path d="M3 3v6h6"/><path d="M12 7v5l3 3"/></svg>Cycles</div>'
-+'<div class="nav-item" data-tab="history" onclick="switchTab(\'history\')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>History</div>'
 +'<div class="nav-item" data-tab="exercises" onclick="switchTab(\'exercises\')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 5v14M18 5v14M2 9h4M18 9h4M2 15h4M18 15h4"/></svg>Exercises</div>'
 +'<div class="nav-item" data-tab="review" onclick="switchTab(\'review\')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 16l4-4 4 4 4-8"/></svg>Review</div>'
-+'<div class="nav-item" data-tab="measurements" onclick="switchTab(\'measurements\')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1Z"/><path d="M7 7v3M11 7v2M15 7v3M19 7v2"/></svg>Body</div>'
 +'<div class="nav-item" data-tab="settings" onclick="switchTab(\'settings\')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v2M12 20v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M2 12h2M20 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>Settings</div>';
 function initNavs(){['home','routines','mesocycles','history','exercises','review','measurements','settings'].forEach(tab=>{const el=document.getElementById('nav-'+tab);if(el)el.innerHTML=NAV_HTML;});updateNavActive('home');}
-function updateNavActive(tab){document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active',n.getAttribute('data-tab')===tab));}
+function updateNavActive(tab){if(tab==='history'||tab==='measurements')tab='review'; // both live under Review
+  document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active',n.getAttribute('data-tab')===tab));}
 function switchTab(tab){
+  closeSetKeypad();
   document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
   document.getElementById('screen-'+tab).classList.add('active');
   updateNavActive(tab);
@@ -6033,6 +6061,7 @@ function applyHomeConsistencyTab(){
   if(bs){bs.classList.toggle('active',tab==='sessions');bs.setAttribute('aria-pressed',String(tab==='sessions'));}
 }
 function renderHomeScreen(){
+  try{renderBackupWarning();}catch(e){console.error('backup warning failed:',e);}
   applyHomeLayout();
   try{renderPinnedRoutines();}catch(e){console.error('pinned routines render failed:',e);}
   initHomeDragSort();
@@ -10260,6 +10289,72 @@ function flushWorkoutDraft(){
 ['click','input','change','touchend'].forEach(t=>document.addEventListener(t,saveDraftAfterEdit,{capture:true,passive:true}));
 document.addEventListener('visibilitychange',()=>{if(document.hidden)flushWorkoutDraft();});
 window.addEventListener('pagehide',flushWorkoutDraft);
+// 2026-12-23 (user: "the keyboard gets in the way a lot"): a slim keypad for the workout's kg / reps boxes. The boxes have inputmode="none", so the phone keyboard stays down.
+let kpInput=null,kpBuf='',kpFresh=true;
+function openSetKeypad(inp){
+  if(kpInput)kpInput.classList.remove('kp-active');
+  kpInput=inp;kpBuf=inp.value;kpFresh=true;inp.classList.add('kp-active');
+  const card=inp.closest('.exercise-card'),row=inp.closest('tr');
+  const name=card&&card.querySelector('.exercise-name,.exercise-card-title');
+  const reps=[...row.querySelectorAll('.set-input:not([data-dec])')];
+  const field=inp.dataset.dec?'kg':reps.length>1?(reps.indexOf(inp)===0?'left reps':'right reps'):'reps';
+  const setNo=row.cells[0]&&row.cells[0].textContent.trim();
+  document.getElementById('kp-label').textContent=(name?name.textContent.replace(/\s*›\s*$/,'')+' · ':'')+(setNo?'set '+setNo+' · ':'')+field;
+  document.body.classList.add('kp-open');
+  document.body.style.setProperty('--kp-h',document.getElementById('set-keypad').offsetHeight+'px');
+  setTimeout(()=>{if(kpInput===inp)inp.scrollIntoView({block:'center',behavior:'smooth'});},60);
+}
+function closeSetKeypad(){
+  if(kpInput){kpInput.classList.remove('kp-active');kpInput.blur();}
+  kpInput=null;document.body.classList.remove('kp-open');
+}
+function kpWrite(v){
+  kpBuf=v;kpInput.value=v.replace(/\.$/,'');
+  kpInput.dispatchEvent(new Event('change',{bubbles:true}));
+}
+function kpStep(){
+  if(!kpInput.dataset.dec)return 1;
+  const card=kpInput.closest('.exercise-card'),t=card?[...card.querySelectorAll('.exercise-name,.exercise-meta')].map(e=>e.textContent).join(' '):''; // not the whole card: its setup hint mentions "cable"
+  return /dumbbell/i.test(t)?2:/cable/i.test(t)?5:2.5;
+}
+function kpPress(k){
+  if(!kpInput||!kpInput.isConnected){closeSetKeypad();return;}
+  if(k==='plus'||k==='minus'){
+    const base=parseFloat(kpInput.value||kpInput.placeholder)||0;
+    kpWrite(String(Math.max(0,Math.round((base+(k==='plus'?1:-1)*kpStep())*100)/100)));kpFresh=true;return;
+  }
+  if(k==='next'){
+    const all=[...document.querySelectorAll('#exercises-container .set-input')];
+    const n=all[all.indexOf(kpInput)+1];if(n)n.focus();else closeSetKeypad();return;
+  }
+  if(k==='tick'){
+    const btn=kpInput.closest('tr').querySelector('.complete-btn');closeSetKeypad();
+    if(btn&&!btn.classList.contains('done'))btn.click();return;
+  }
+  let v=kpFresh?'':kpBuf;
+  if(k==='del')v=kpFresh?'':v.slice(0,-1);
+  else if(k==='.'){if(!kpInput.dataset.dec||v.includes('.'))return;v=(v||'0')+'.';}
+  else if(v.replace('.','').length<5)v+=k;
+  kpFresh=false;kpWrite(v);
+}
+document.getElementById('set-keypad').addEventListener('pointerdown',e=>e.preventDefault()); // keeps the box focused
+document.getElementById('set-keypad').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(b)kpPress(b.dataset.k);});
+document.addEventListener('focusin',e=>{
+  if(e.target.matches&&e.target.matches('#exercises-container .set-input[inputmode="none"]'))openSetKeypad(e.target);
+  else if(kpInput)closeSetKeypad();
+});
+// judged by where the finger went DOWN: opening the keypad shifts the page, so the click itself can land elsewhere
+let kpDownTarget=null;
+document.addEventListener('pointerdown',e=>{kpDownTarget=e.target;},true);
+document.addEventListener('click',e=>{const t=kpDownTarget||e.target;kpDownTarget=null;if(kpInput&&!t.closest('#set-keypad,#exercises-container .set-input'))closeSetKeypad();},true);
+// 3. one-line header once the workout is scrolled
+(()=>{
+  const box=document.getElementById('exercises-container'),head=document.querySelector('#screen-workout .workout-header');
+  box.addEventListener('scroll',()=>{
+    if(box.scrollTop<=5)head.classList.remove('compact');
+    else if(box.scrollTop>60&&box.scrollHeight-box.clientHeight>head.offsetHeight+60)head.classList.add('compact');
+  },{passive:true});
+})();
 function checkForWorkoutDraft(){
   const draft=getSavedDraft();
   if(!draft)return;
@@ -11034,7 +11129,7 @@ function savePEFeedback(exIdx){
     pendingSupersetJump=null;
     setTimeout(()=>{
       const nextRow=document.getElementById('set-row-'+nextGroupIdx+'-'+nextSetIdx);
-      if(nextRow){nextRow.scrollIntoView({behavior:'smooth',block:'center'});const inp=nextRow.querySelector('.set-input');if(inp)inp.focus();}
+      if(nextRow){nextRow.scrollIntoView({behavior:'smooth',block:'center'});}
     },300);
   }
 }
@@ -12210,9 +12305,27 @@ function getReviewShortfall(){
   });
   return left;
 }
+// 2026-12-23: time limit for a Review "Train what's left". Sets are handed out one pair/one at a time to whichever muscle is still furthest behind, while the session fits.
+let reviewTrimMinutes=0;
+function setReviewTimeLimit(mins){
+  const ctx=getAutoCustomContext(),full=getReviewShortfall(),cap={};
+  Object.keys(full).forEach(m=>{const c=ctx[m];if(c&&c.usable>0)cap[m]=Math.min(full[m],c.cap,AUTO_CUSTOM_MAX_SETS_PER_MUSCLE);});
+  let sel={};
+  if(!mins)sel=cap;
+  else{
+    const skip=new Set();
+    for(;;){
+      const m=Object.keys(cap).filter(k=>!skip.has(k)&&(sel[k]||0)<cap[k]).sort((a,b)=>(full[b]-(sel[b]||0))-(full[a]-(sel[a]||0)))[0];
+      if(!m)break;
+      const next=Object.assign({},sel);next[m]=Math.min(cap[m],sel[m]?sel[m]+1:2);
+      if(estimatePicksSeconds(buildCustomAutoSession(next))/60<=mins)sel=next;else skip.add(m);
+    }
+  }
+  reviewTrimMinutes=mins;autoCustomSel=sel;renderAutoCustomPane();
+}
 function trainReviewShortfall(){
   const left=getReviewShortfall();
-  if(Object.keys(left).length)openPickMusclesWithPlan(left,'review');
+  if(Object.keys(left).length){reviewTrimMinutes=0;openPickMusclesWithPlan(left,'review');}
 }
 function computeAutoMuscleAim(muscle){
   const raw=getAutoRoutineMuscleProgress(muscle);
@@ -12479,21 +12592,17 @@ function setDailyReadiness(level){
   try{renderAutoSessionEstimate();}catch(e){console.error('estimate refresh after readiness check-in failed:',e);}
   // The Pick-muscles suggestions start from the same readiness-trimmed doses, so they refresh too (the numbers the
   // user already typed in are never touched — only the "suggested" figures behind them).
-  try{autoCustomCtx=null;if(autoSessionMode==='custom')renderAutoCustomPane();}catch(e){console.error('pick-muscles refresh after readiness check-in failed:',e);}
+  try{autoCustomCtx=null;if(autoSessionMode==='custom'){if(autoCustomFromLeft==='review'&&reviewTrimMinutes)setReviewTimeLimit(reviewTrimMinutes);else renderAutoCustomPane();}}catch(e){console.error('pick-muscles refresh after readiness check-in failed:',e);}
 }
 function openDailyReadinessModal(){openModal('modal-daily-readiness');}
+function getReadinessChipsHtml(){
+  const r=state.autoRoutineDailyReadiness,cur=r&&r.dayIndex===getAppDayIndex()?r.level:null;
+  return'<div class="small text3" style="margin-bottom:6px">How are you feeling?'+(cur>1?' Today\u2019s doses are trimmed.':'')+'</div>'
+    +'<div class="acs-chips">'+['\uD83D\uDE0A Great','\uD83D\uDE42 Normal','\uD83D\uDE2B Rough','\uD83D\uDE34 Wiped'].map((l,i)=>'<button type="button" class="acs-chip'+(cur===i?' on':'')+'" style="font-size:12px;padding-left:2px;padding-right:2px" onclick="setDailyReadiness('+i+')">'+l+'</button>').join('')+'</div>';
+}
 function renderAutoSessionReadinessRow(){
   const el=document.getElementById('auto-session-readiness');
-  if(!el)return;
-  const link=t=>'<span style="color:var(--accent2);cursor:pointer;text-decoration:underline" onclick="openDailyReadinessModal()">'+t+'</span>';
-  const r=state.autoRoutineDailyReadiness;
-  if(r&&r.dayIndex===getAppDayIndex()){
-    const label=AUTO_ROUTINE_READINESS_LABELS[r.level]||'Normal';
-    const factor=AUTO_ROUTINE_READINESS_FACTORS[r.level]!=null?AUTO_ROUTINE_READINESS_FACTORS[r.level]:1;
-    el.innerHTML='\uD83D\uDD0B Feeling: <b>'+label+'</b>'+(factor<1?' \u2014 today\u2019s doses trimmed ~'+Math.round((1-factor)*100)+'%':'')+' \u00B7 '+link('change');
-  }else{
-    el.innerHTML='\uD83D\uDD0B '+link('How are you feeling today?');
-  }
+  if(el)el.innerHTML=getReadinessChipsHtml();
 }
 function getMuscleExposureInfo(muscle,activeSet){
   const gaps=getMuscleGapDays(muscle,activeSet||getAutoRoutineActiveMuscles());
@@ -14084,7 +14193,7 @@ function openAutoSessionModal(mesoIdx){
   // else needed changing. Opened after the week-plan check, so if both fire on the same tap the
   // readiness prompt (opened last) naturally lands on top via the existing open-order z-index stacking;
   // closing it reveals the week-plan modal still open beneath.
-  try{openDailyReadinessModal();}catch(e){console.error('daily readiness prompt failed:',e);}
+  // 2026-12-23: no longer pops up over the sheet; the four buttons sit inside it instead (getReadinessChipsHtml).
 }
 // Home screen entry point (2026-08-21, user's explicit request for a dedicated home-screen
 // button) — reuses the exact same "find the active meso" logic renderActiveMesoHero already uses,
@@ -14423,7 +14532,8 @@ function renderAutoCustomPane(){
   catch(e){console.error('pick-muscles context failed:',e);chipsEl.innerHTML='';listEl.innerHTML='<div class="small text3" style="padding:12px 0">Couldn\u2019t load your muscles \u2014 switch back to Auto.</div>';renderAutoCustomSummary();return;}
   const sel=autoCustomSel,selKeys=Object.keys(sel);
   const groupOn=arr=>{const usable=arr.filter(m=>ctx[m]&&ctx[m].usable>0);return usable.length>0&&selKeys.length===usable.length&&usable.every(m=>sel[m]!=null);};
-  chipsEl.innerHTML=(autoCustomFromLeft?'<div class="small text3" style="margin-bottom:10px;line-height:1.45">'+(autoCustomFromLeft==='review'?'Pre-filled with the sets each muscle is short of its aim':autoCustomFromLeft==='streaks'?'Pre-filled with the sets each streak still needs to reach MEV':'Pre-filled with what\u2019s left this week')+' \u2014 each muscle capped at its per-session max.</div>':'')
+  chipsEl.innerHTML=getReadinessChipsHtml()+(autoCustomFromLeft?'<div class="small text3" style="margin-bottom:10px;line-height:1.45">'+(autoCustomFromLeft==='review'?'Pre-filled with the sets each muscle is short of its aim':autoCustomFromLeft==='streaks'?'Pre-filled with the sets each streak still needs to reach MEV':'Pre-filled with what\u2019s left this week')+' \u2014 each muscle capped at its per-session max.</div>':'')
+    +(autoCustomFromLeft==='review'?'<div class="acs-chips">'+[30,45,60,0].map(n=>'<button type="button" class="acs-chip'+(reviewTrimMinutes===n?' on':'')+'" onclick="setReviewTimeLimit('+n+')">'+(n?n+' min':'All')+'</button>').join('')+'</div>':'')
     +'<div class="acs-chips">'
     +'<button type="button" class="acs-chip'+(groupOn(g.upper)?' on':'')+'" onclick="autoCustomPreset(\'upper\')">Upper</button>'
     +'<button type="button" class="acs-chip'+(groupOn(g.lower)?' on':'')+'" onclick="autoCustomPreset(\'lower\')">Lower</button>'
@@ -14440,7 +14550,7 @@ function renderAutoCustomPane(){
       warns.push(c.noPool?'No exercises in your pool \u2014 add some with Edit Pool.':'All its exercises are marked injured/resting.');
     }else{
       sub=(c.aim>0?num(c.done)+'/'+num(c.aim)+' '+win+' \u00b7 ':'')+agoTxt(c.daysSince);
-      if(on&&sel[muscle]!==c.suggest)sub+=' \u00b7 suggested '+c.suggest;
+      if(on&&sel[muscle]!==c.suggest&&!(autoCustomFromLeft==='review'&&reviewTrimMinutes))sub+=' \u00b7 suggested '+c.suggest;
       if(c.struggling)warns.push('Flagged as struggling \u2014 consider going lighter.');
       if(!c.eligible)warns.push('Still recovering.');
       if(on&&sel[muscle]>c.cap)warns.push('Above the usual max of '+c.cap+' sets for one session.');
@@ -14786,17 +14896,17 @@ function renderSets(exIdx){
         :((set.prevRepsL||set.prevRepsR)?(isBW?(set.prevRepsL||0)+'/'+(set.prevRepsR||0)+'r':(set.prevWeight||0)+'kg\n'+(set.prevRepsL||0)+'/'+(set.prevRepsR||0)+'r'):'—'))
       :(ps?(isBW?ps.reps+'r':(ps.weight||0)+'kg\n'+(ps.reps||0)+'r')
         :(set.prevWeight||set.prevReps?(isBW?(set.prevReps||0)+'r':(set.prevWeight||0)+'kg\n'+(set.prevReps||0)+'r'):'—'));
-    const weightCellHtml=isBW?'':'<td><input class="set-input'+(isPR?' pr-input':'')+'" type="number" inputmode="decimal" value="'+(set.weight||(set.zeroWeight?'0':''))+'" placeholder="'+(phWeight||(phWeight===0?'0':'—'))+'" onchange="updateSet('+exIdx+','+setIdx+',\'weight\',this.value,this)" onfocus="this.select()"/></td>';
+    const weightCellHtml=isBW?'':'<td><input class="set-input'+(isPR?' pr-input':'')+'" type="number" inputmode="none" data-dec="1" value="'+(set.weight||(set.zeroWeight?'0':''))+'" placeholder="'+(phWeight||(phWeight===0?'0':'—'))+'" onchange="updateSet('+exIdx+','+setIdx+',\'weight\',this.value,this)" onfocus="this.select()"/></td>';
     const repsCellHtml=isUni?
-      ('<td><input class="set-input'+(isPR?' pr-input':'')+'" type="number" inputmode="numeric" value="'+(set.repsL||'')+'" placeholder="'+(phRepsL||'—')+'" onchange="updateSet('+exIdx+','+setIdx+',\'repsL\',this.value,this)" onfocus="this.select()" style="width:38px"/></td>'
-      +'<td><input class="set-input'+(isPR?' pr-input':'')+'" type="number" inputmode="numeric" value="'+(set.repsR||'')+'" placeholder="'+(phRepsR||'—')+'" onchange="updateSet('+exIdx+','+setIdx+',\'repsR\',this.value,this)" onfocus="this.select()" style="width:38px"/></td>')
-      :('<td><input class="set-input'+(isPR?' pr-input':'')+'" type="number" inputmode="numeric" value="'+(set.reps||'')+'" placeholder="'+(phReps||'—')+'" onchange="updateSet('+exIdx+','+setIdx+',\'reps\',this.value,this)" onfocus="this.select()" style="'+(isBW?'width:44px':'')+'"/></td>');
+      ('<td><input class="set-input'+(isPR?' pr-input':'')+'" type="number" inputmode="none" value="'+(set.repsL||'')+'" placeholder="'+(phRepsL||'—')+'" onchange="updateSet('+exIdx+','+setIdx+',\'repsL\',this.value,this)" onfocus="this.select()" style="width:38px"/></td>'
+      +'<td><input class="set-input'+(isPR?' pr-input':'')+'" type="number" inputmode="none" value="'+(set.repsR||'')+'" placeholder="'+(phRepsR||'—')+'" onchange="updateSet('+exIdx+','+setIdx+',\'repsR\',this.value,this)" onfocus="this.select()" style="width:38px"/></td>')
+      :('<td><input class="set-input'+(isPR?' pr-input':'')+'" type="number" inputmode="none" value="'+(set.reps||'')+'" placeholder="'+(phReps||'—')+'" onchange="updateSet('+exIdx+','+setIdx+',\'reps\',this.value,this)" onfocus="this.select()" style="'+(isBW?'width:44px':'')+'"/></td>');
     tr.innerHTML='<td><span class="set-num">'+displayNum+'</span></td>'
       +'<td><button class="btn btn-sm set-type-btn '+t.badgeClass+'" onclick="openSetTypeModal('+exIdx+','+setIdx+')">'+t.label+'</button></td>'
       +'<td><div class="prev-cell">'+escHtml(prevTxt)+'</div></td>'
       +weightCellHtml
       +repsCellHtml
-      +'<td><input class="rpe-input" type="number" inputmode="numeric" value="'+(set.rpe!=null?set.rpe:'')+'" placeholder="'+(set.prevRpe!=null?set.prevRpe:'—')+'" min="0" max="10" oninput="updateRPE('+exIdx+','+setIdx+',this)" style="color:'+rpeColor+'"/></td>'
+      +'<td><input class="rpe-input" type="number" inputmode="none" value="'+(set.rpe!=null?set.rpe:'')+'" placeholder="'+(set.prevRpe!=null?set.prevRpe:'—')+'" min="0" max="10" oninput="updateRPE('+exIdx+','+setIdx+',this)" style="color:'+rpeColor+'"/></td>'
       +'<td><button class="complete-btn'+(set.done?' done':'')+'" onclick="toggleSetDone('+exIdx+','+setIdx+')">✓</button></td>'
       +'<td>'+(trend?TREND_ICONS[trend]:'')+'</td>';
     tbody.appendChild(tr);
@@ -14817,9 +14927,9 @@ function renderSets(exIdx){
           +'<td><span class="btn btn-sm set-type-btn badge-myo" style="pointer-events:none">Burst '+(burstIdx+1)+'</span></td>'
           +'<td class="text3 small">extends #'+(setIdx+1)+'</td>'
           +(mbIsUni
-            ?('<td></td><td><input class="set-input" type="number" inputmode="numeric" value="'+(mb.repsL||'')+'" onchange="updateMyoBurst('+exIdx+','+setIdx+','+burstIdx+',\'repsL\',this.value)" style="width:38px"/></td>'
-              +'<td><input class="set-input" type="number" inputmode="numeric" value="'+(mb.repsR||'')+'" onchange="updateMyoBurst('+exIdx+','+setIdx+','+burstIdx+',\'repsR\',this.value)" style="width:38px"/></td>')
-            :'<td></td><td><input class="set-input" type="number" inputmode="numeric" value="'+(mb.reps||'')+'" onchange="updateMyoBurst('+exIdx+','+setIdx+','+burstIdx+',\'reps\',this.value)"/></td>')
+            ?('<td></td><td><input class="set-input" type="number" inputmode="none" value="'+(mb.repsL||'')+'" onchange="updateMyoBurst('+exIdx+','+setIdx+','+burstIdx+',\'repsL\',this.value)" style="width:38px"/></td>'
+              +'<td><input class="set-input" type="number" inputmode="none" value="'+(mb.repsR||'')+'" onchange="updateMyoBurst('+exIdx+','+setIdx+','+burstIdx+',\'repsR\',this.value)" style="width:38px"/></td>')
+            :'<td></td><td><input class="set-input" type="number" inputmode="none" value="'+(mb.reps||'')+'" onchange="updateMyoBurst('+exIdx+','+setIdx+','+burstIdx+',\'reps\',this.value)"/></td>')
           +'<td></td>'
           +'<td><button class="complete-btn'+(mb.done?' done':'')+'" onclick="toggleMyoBurstDone('+exIdx+','+setIdx+','+burstIdx+')">✓</button></td>'
           +'<td></td>';
@@ -14974,7 +15084,7 @@ function finishSetSlot(exIdx,setIdx,opts){
       }else{
         setTimeout(()=>{
           const nextRow=document.getElementById('set-row-'+nextGroupIdx+'-'+nextSetIdx);
-          if(nextRow){nextRow.scrollIntoView({behavior:'smooth',block:'center'});const inp=nextRow.querySelector('.set-input');if(inp)inp.focus();}
+          if(nextRow){nextRow.scrollIntoView({behavior:'smooth',block:'center'});}
         },300);
       }
     }
@@ -19860,6 +19970,20 @@ function exportBackup(){
   a.href='data:application/json;charset=utf-8,'+encodeURIComponent(data);
   a.download='forge-backup-'+new Date().toISOString().split('T')[0]+'.json';
   a.click();
+  localStorage.setItem('forge_last_export',new Date().toISOString());
+  renderBackupWarning();
+}
+// 2026-12-23: Home note when there's been no Drive backup or backup file for a week. ✕ hides it for 3 days.
+function renderBackupWarning(){
+  const el=document.getElementById('backup-warning');if(!el)return;
+  const at=k=>{const t=new Date(localStorage.getItem(k)||0).getTime();return t>0?t:0;};
+  const last=Math.max(at('forge_last_sync'),at('forge_last_export'));
+  const days=last?Math.floor((Date.now()-last)/864e5):null;
+  const show=(state.history||[]).length>0&&(days===null||days>=7)&&Date.now()-at('forge_backup_snooze')>3*864e5;
+  el.innerHTML=show?'<div style="margin:6px 16px;padding:12px 14px;border:1px solid var(--orange);border-radius:14px;background:var(--bg2)">'
+    +'<div class="small" style="line-height:1.45;margin-bottom:8px">'+(days===null?'Your workouts haven\u2019t been backed up yet.':'Last backup was '+days+' days ago.')+'</div>'
+    +'<div style="display:flex;gap:8px"><button class="btn btn-primary btn-sm flex-1" onclick="exportBackup()">Save backup file</button>'
+    +'<button class="btn btn-ghost btn-sm" aria-label="Hide for 3 days" onclick="localStorage.setItem(\'forge_backup_snooze\',new Date().toISOString());renderBackupWarning()">\u2715</button></div></div>':'';
 }
 function importBackup(file){
   if(!file)return;
