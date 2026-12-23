@@ -296,7 +296,7 @@ the exact count, instead of three separate bars each needing its own read.*/
 .lm-gauge-marker{position:absolute;top:-3px;bottom:-3px;width:3px;border-radius:2px;background:#fff;box-shadow:0 0 0 2.5px rgba(0,0,0,0.5);transform:translateX(-50%);}
 .lm-gauge-marker-val{position:absolute;top:-19px;transform:translateX(-50%);font-size:12px;font-weight:700;color:var(--text);white-space:nowrap;}
 .lm-gauge-target{position:absolute;top:-3px;bottom:-3px;width:2px;border-radius:1px;background:var(--purple);}
-.lm-gauge-target-val{position:absolute;top:17px;transform:translateX(-50%);font-size:10px;font-weight:700;color:var(--purple);white-space:nowrap;}
+.lm-gauge-target-val{position:absolute;top:17px;transform:translateX(-50%);font-size:10px;font-weight:700;color:var(--purple);white-space:nowrap;background:none;border:none;font-family:inherit;padding:2px 10px 8px;margin-top:-2px;cursor:pointer;z-index:2;}
 .lm-gauge-caption{display:flex;justify-content:space-between;margin-top:18px;font-size:10.5px;color:var(--text3);font-variant-numeric:tabular-nums;}
 /* In-workout muscle volume progress panel (2026-09-19) — reuses the Review gauge's purple aim line. */
 #workout-volume-panel{margin-top:8px;}
@@ -840,7 +840,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-23.1</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-23.2</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -1078,6 +1078,13 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
 </div>
 
 <!-- Auto Routine Priority Status (2026-09-06) -->
+<div class="modal-overlay" id="modal-muscle-aim">
+  <div class="modal"><div class="modal-handle"></div>
+    <div class="modal-title" id="aim-modal-title">Aim</div>
+    <div class="modal-body" id="aim-modal-body"></div>
+    <div class="modal-actions"><button class="btn btn-ghost flex-1" onclick="closeModal('modal-muscle-aim')">Close</button></div>
+  </div>
+</div>
 <div class="modal-overlay" id="modal-auto-routine-priority">
   <div class="modal"><div class="modal-handle"></div>
     <div class="modal-title">Priority Status</div>
@@ -12150,6 +12157,64 @@ function getAutoRoutineMuscleTargetNow(muscle){
   return v;
 }
 function computeAutoRoutineMuscleTargetNow(muscle){
+  const own=getMuscleAimOverride(muscle);
+  return own!=null?own:computeAutoMuscleAim(muscle);
+}
+// 2026-12-23: the user can set a muscle's Aim by hand (tap the Aim on Review). It replaces the automatic number everywhere Aim is used, until cleared.
+function getMuscleAimOverride(muscle){const v=state.muscleAimOverride&&state.muscleAimOverride[muscle];return v>0?v:null;}
+function setMuscleAimOverride(muscle,v){
+  if(!state.muscleAimOverride)state.muscleAimOverride={};
+  if(v>0)state.muscleAimOverride[muscle]=v;else delete state.muscleAimOverride[muscle];
+  const week=state.muscleAimLog&&state.muscleAimLog[String(getAppWeekStartMs())];if(week)delete week[muscle]; // judge this week against the new Aim
+  save();renderReview();
+}
+let aimModalMuscle=null;
+function openAimModal(muscle){aimModalMuscle=muscle;renderAimModal();openModal('modal-muscle-aim');}
+function renderAimModal(){
+  const m=aimModalMuscle,lm=getMuscleLandmarks(m),r=v=>Math.round(v*10)/10;
+  const own=getMuscleAimOverride(m),auto=computeAutoMuscleAim(m),mode=getAutoRoutineMuscleRampMode(m);
+  let why;
+  if(!mode)why=auto<lm.mev?'Building up to your MEV of '+lm.mev+' sets. It isn\u2019t in a priority block.':'Held at your MEV of '+lm.mev+' sets. It isn\u2019t in a priority block.';
+  else{
+    const rec=mode==='mrv'?state.autoRoutineActiveMuscles:state.autoRoutineMavActiveMuscles;
+    const days=rec&&rec[m]?Math.max(0,Math.floor((Date.now()-new Date(rec[m]))/864e5)):0;
+    why='In a priority block, climbing from MEV '+lm.mev+' to '+mode.toUpperCase()+' '+lm[mode]+'. Started '+(days===0?'today':days+' day'+(days===1?'':'s')+' ago')+'.';
+  }
+  document.getElementById('aim-modal-title').textContent=m+' aim';
+  document.getElementById('aim-modal-body').innerHTML=
+    '<div class="small text2" style="line-height:1.5;margin-bottom:12px">'+(own!=null?'You set this to '+own+'. Automatic would be '+r(auto)+'.<br>':'')+why+'</div>'
+    +'<div class="small" style="font-weight:700;margin-bottom:6px">Your own aim (sets a week)</div>'
+    +'<div style="display:flex;gap:8px"><input type="number" id="aim-modal-input" inputmode="decimal" min="1" max="60" value="'+r(own!=null?own:auto)+'" style="width:80px;text-align:center"/>'
+    +'<button class="btn btn-primary flex-1" onclick="saveAimModal()">Set aim</button></div>'
+    +(own!=null?'<button class="btn btn-ghost btn-full mt12" onclick="setMuscleAimOverride(aimModalMuscle,0);renderAimModal()">Back to automatic</button>':'')
+    +(mode?'<button class="btn btn-ghost btn-full mt12" onclick="skipBlockFromAimModal()">Skip this block (drop to MEV)</button>':'');
+}
+function saveAimModal(){
+  const v=Math.round(parseFloat(document.getElementById('aim-modal-input').value)*10)/10;
+  if(!(v>=1&&v<=60)){alert('Enter a number of sets from 1 to 60.');return;}
+  setMuscleAimOverride(aimModalMuscle,v);closeModal('modal-muscle-aim');
+}
+function skipBlockFromAimModal(){
+  const m=aimModalMuscle;
+  if(!confirm('Remove '+m+' from its priority block now? Its automatic aim drops to MEV.'))return;
+  if(getAutoRoutineMuscleRampMode(m)==='mrv')removeAutoRoutineActiveMuscle(m);else removeAutoRoutineMavActiveMuscle(m);
+  save();renderReview();renderAimModal();
+}
+// Review's "Train what's left": each focus muscle short of its Aim, by the same sets the gauges show.
+function getReviewShortfall(){
+  const focus=new Set(getMuscleFocusList()),ms=getMuscleGroupVolumesForReview(),left={};
+  Object.keys(state.volumeLandmarks||{}).forEach(m=>{
+    if(!focus.has(m)||isMuscleFullyResting(m))return;
+    const n=Math.ceil(getAutoRoutineMuscleTargetNow(m)-(ms[m]||0)-0.05);
+    if(n>0)left[m]=n;
+  });
+  return left;
+}
+function trainReviewShortfall(){
+  const left=getReviewShortfall();
+  if(Object.keys(left).length)openPickMusclesWithPlan(left,'review');
+}
+function computeAutoMuscleAim(muscle){
   const raw=getAutoRoutineMuscleProgress(muscle);
   const lm=getMuscleLandmarks(muscle);
   const mode=getAutoRoutineMuscleRampMode(muscle);
@@ -14358,7 +14423,7 @@ function renderAutoCustomPane(){
   catch(e){console.error('pick-muscles context failed:',e);chipsEl.innerHTML='';listEl.innerHTML='<div class="small text3" style="padding:12px 0">Couldn\u2019t load your muscles \u2014 switch back to Auto.</div>';renderAutoCustomSummary();return;}
   const sel=autoCustomSel,selKeys=Object.keys(sel);
   const groupOn=arr=>{const usable=arr.filter(m=>ctx[m]&&ctx[m].usable>0);return usable.length>0&&selKeys.length===usable.length&&usable.every(m=>sel[m]!=null);};
-  chipsEl.innerHTML=(autoCustomFromLeft?'<div class="small text3" style="margin-bottom:10px;line-height:1.45">'+(autoCustomFromLeft==='streaks'?'Pre-filled with the sets each streak still needs to reach MEV':'Pre-filled with what\u2019s left this week')+' \u2014 each muscle capped at its per-session max.</div>':'')
+  chipsEl.innerHTML=(autoCustomFromLeft?'<div class="small text3" style="margin-bottom:10px;line-height:1.45">'+(autoCustomFromLeft==='review'?'Pre-filled with the sets each muscle is short of its aim':autoCustomFromLeft==='streaks'?'Pre-filled with the sets each streak still needs to reach MEV':'Pre-filled with what\u2019s left this week')+' \u2014 each muscle capped at its per-session max.</div>':'')
     +'<div class="acs-chips">'
     +'<button type="button" class="acs-chip'+(groupOn(g.upper)?' on':'')+'" onclick="autoCustomPreset(\'upper\')">Upper</button>'
     +'<button type="button" class="acs-chip'+(groupOn(g.lower)?' on':'')+'" onclick="autoCustomPreset(\'lower\')">Lower</button>'
@@ -19319,11 +19384,11 @@ function getWeekPlanCardHtml(){
     }else{
       const tot=Math.round(s.behind.reduce((a,p)=>a+p.remaining,0)*10)/10;
       const names=s.behind.map(p=>p.muscle);
-      v={icon:'\uD83D\uDFE1',label:s.behind.length+' behind',color:'var(--accent2)',
-        text:'About '+tot+' set'+pl(tot)+' behind pace across '+names.slice(0,3).join(', ')+(names.length>3?' and '+(names.length-3)+' more':'')+' over the last '+s.windowDays+' days. No deadline on this \u2014 it evens out over your next few sessions.'};
+      v={icon:'\uD83D\uDFE1',label:s.behind.length+' under aim',color:'var(--accent2)',
+        text:'Over the last '+s.windowDays+' days you\u2019re about '+tot+' set'+pl(tot)+' under your aims, across '+names.slice(0,3).join(', ')+(names.length>3?' and '+(names.length-3)+' more':'')+'. No deadline on this \u2014 it evens out over your next few sessions.'};
     }
     return '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px">'
-      +'<div><div style="font-size:30px;font-weight:800;line-height:1">'+s.behind.length+'</div><div class="small text3">muscle'+pl(s.behind.length)+' behind pace</div></div>'
+      +'<div><div style="font-size:30px;font-weight:800;line-height:1">'+s.behind.length+'</div><div class="small text3">muscle'+pl(s.behind.length)+' under aim</div></div>'
       +'<span style="font-size:12px;font-weight:700;color:'+v.color+';background:var(--bg3);border:1px solid '+v.color+';border-radius:12px;padding:5px 10px;white-space:nowrap">'+v.icon+' '+v.label+'</span></div>'
       +'<div class="small text2" style="margin-top:8px;line-height:1.45">'+v.text+'</div>'
       +'<div class="small text3" style="margin-top:6px;line-height:1.5">'+s.sessionsDone+' session'+pl(s.sessionsDone)+' so far this week \u00B7 rolling '+s.windowDays+'-day aim, no fixed schedule</div>'
@@ -19406,7 +19471,7 @@ function landmarkGaugeHtml(m,vol,lm,target){
     +(targetPos!=null?'<div class="lm-gauge-target" style="left:'+targetPos+'%"></div>':'')
     +'<div class="lm-gauge-marker" style="left:'+markerPos+'%"></div>'
     +'</div>'
-    +(targetPos!=null?'<div class="lm-gauge-target-val" style="left:'+targetPos+'%">Aim '+Math.round(target*10)/10+'</div>':'')
+    +(targetPos!=null?'<button class="lm-gauge-target-val" style="left:'+targetPos+'%" onclick="openAimModal(\''+m+'\')">Aim '+Math.round(target*10)/10+(getMuscleAimOverride(m)!=null?' (yours)':' \u203a')+'</button>':'')
     +'<div class="lm-gauge-caption"><span>MEV '+lm.mev+'</span><span>MAV '+lm.mav+'</span><span>MRV '+lm.mrv+'</span></div>'
     +'</div>';
 }
@@ -19457,7 +19522,7 @@ function renderReview(){
     const lm=state.volumeLandmarks[m];
     const meta=rec?VOLUME_STATUS_META[rec.status]:null;
     const chip=meta?statusChipHtml(meta.icon,meta.label,meta.color):'';
-    const needsReason=rec&&rec.status!=='building'&&rec.status!=='mav-to-mrv';
+    const needsReason=rec&&rec.status!=='below-mev'&&rec.status!=='building'&&rec.status!=='mav-to-mrv';
     const target=getAutoRoutineMuscleTargetNow(m);
     // WEEK PLAN LINE (2026-09-19, user's explicit request; revised 2026-09-28, user's explicit
     // request): with a plan chosen, still what's needed by Sunday for THIS muscle, in calendar-week
@@ -19480,7 +19545,7 @@ function renderReview(){
     let planLine='';
     if(remaining>0){
       if(!plan.planned){
-        planLine='About '+remaining+' set'+pl(remaining)+' behind pace over the last '+plan.windowDays+' days';
+        planLine='Last '+Math.round(plan.windowDays/7)+' weeks: '+plan.delivered+' of '+Math.round(plan.aim*plan.windowDays/7*10)/10+' sets (aim \u00d7 '+Math.round(plan.windowDays/7)+')'+(plan.directOnly?', direct sets only':'');
       }else if(plan.sessions>0){
         planLine=weekTally+remaining+' set'+pl(remaining)+' to go by Sunday \u2014 about '+plan.sessions+' more workout'+pl(plan.sessions)
           +(plan.biggerSessions?' (bigger than usual, up to '+plan.cap+' sets each)':'');
@@ -19569,6 +19634,7 @@ function renderReview(){
     +'<div class="section-label">Muscle Volume ('+windowLabel+')</div>'
     +'<div class="review-card" style="margin:0 16px 10px">'
     +(!ww.length?'<div class="small text2" style="text-align:center;padding:14px 0">Complete workouts to see your breakdown</div>':'')
+    +(Object.keys(getReviewShortfall()).length?'<button class="btn btn-primary btn-full" style="margin-bottom:14px" onclick="trainReviewShortfall()">Train what\u2019s left</button>':'')
     +barsHtml
     +(neverTrained.length&&ww.length?'<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)"><div class="small text3" style="margin-bottom:5px">NOT TRAINED YET</div>'+neverTrained.map(m=>'<span class="muscle-tag">'+m+'</span>').join('')+'</div>':'')
     +(outsideCadence.length&&ww.length?'<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)"><div class="small text3" style="margin-bottom:5px">NOT TRAINED '+(state.reviewWindowMode==='calendar'?'THIS WEEK':'IN THE LAST 7 DAYS')+'</div>'+outsideCadence.map(m=>{const d=getDaysSinceLastTrained(m);return '<span class="muscle-tag">'+m+(d!=null?' · '+d+'d ago':'')+'</span>';}).join('')+'</div>':'')
