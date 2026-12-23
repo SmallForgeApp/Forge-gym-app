@@ -828,8 +828,9 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
 
       <div class="section-label">Data</div>
-      <div style="padding:0 16px 20px;display:flex;gap:10px">
-        <button class="btn btn-ghost flex-1" onclick="exportHistory()">📤 Export CSV</button>
+      <div style="padding:0 16px 20px;display:flex;gap:10px;flex-wrap:wrap">
+        <button class="btn btn-ghost flex-1" onclick="exportSessionsCSV()">📤 Sessions CSV</button>
+        <button class="btn btn-ghost flex-1" onclick="exportHistory()">📤 Sets CSV</button>
         <button class="btn btn-danger flex-1" onclick="resetAllData()">⚠️ Reset All</button>
       </div>
       <div class="section-label">About</div>
@@ -839,7 +840,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-20.1</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-23.1</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -1662,7 +1663,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
 
 <!-- Mesocycle Cycle Settings: rotations, repeats, deload, and reset baseline -->
 <div class="modal-overlay" id="modal-meso-settings">
-  <div class="modal"><div class="modal-handle"></div><div class="modal-title">Cycle Settings</div>
+  <div class="modal"><div class="modal-handle"></div><div class="modal-title" id="meso-settings-title">Cycle Settings</div>
     <div class="modal-body">
 
       <div class="input-label" style="display:flex;align-items:center;justify-content:space-between">
@@ -1690,6 +1691,11 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
         <span class="settings-group-chevron" id="meso-group-chevron-volume">▸</span>
       </div>
       <div class="settings-group-body" id="meso-group-body-volume" style="display:none">
+        <div class="input-label mt12" style="display:flex;align-items:center;justify-content:space-between">
+          <span>Volume ramp (extra sets)</span>
+          <input id="meso-set-volume-ramp" type="checkbox" style="width:auto"/>
+        </div>
+        <div class="small text3 mt4" style="line-height:1.5">Adds a set when a muscle is below this rotation's ramp target (it starts at MEV and climbs towards MAV), and extra sets for priority muscles. Off keeps each routine's own sets.</div>
         <div class="input-label mt12" style="display:flex;align-items:center;justify-content:space-between">
           <span>Auto Volume Distribution</span>
           <input id="meso-set-auto-volume" type="checkbox" style="width:auto"/>
@@ -2814,11 +2820,13 @@ function resetRestDefaults(){
 // implausibly low seconds-per-set and would drag the average (and thus every future estimate) way
 // down if included as-is. MIN_PLAUSIBLE_SEC_PER_SET is a hard floor no genuine set+rest can beat;
 // the median/MAD check on top of that catches anything merely abnormal (rushed, or left running).
+// Seconds a session really took: active time (duration minus any Pause for later) when the session recorded it, otherwise the wall-clock duration.
+function sessionSecs(w){return(w&&w.activeSecs>0)?w.activeSecs:(Number(w&&w.duration)||0);}
 const MIN_PLAUSIBLE_SEC_PER_SET=20;
 function filterPlausibleSessions(sessions){
   const rated=sessions.map(w=>{
     const doneSets=w.exercises.reduce((a,ex)=>a+ex.sets.filter(s=>s.done).length,0);
-    return{w,doneSets,rate:doneSets>0?w.duration/doneSets:null};
+    return{w,doneSets,rate:doneSets>0?sessionSecs(w)/doneSets:null};
   }).filter(s=>s.rate!=null);
   if(rated.length<3)return rated.filter(s=>s.rate>=MIN_PLAUSIBLE_SEC_PER_SET).map(s=>s.w);
   const rates=rated.map(s=>s.rate).sort((a,b)=>a-b);
@@ -2834,7 +2842,7 @@ function getRoutineHistorySessions(routineId,limit){
   // most recent sessions — keeping the average current if pace/rest habits change over time.
   // Pull a larger pool than needed before filtering, so outliers don't just get replaced by
   // shrinking the effective window.
-  const pool=(state.history||[]).filter(w=>w&&w.routineId===routineId&&w.duration>0).slice(0,(limit||8)*3);
+  const pool=(state.history||[]).filter(w=>w&&w.routineId===routineId&&sessionSecs(w)>0).slice(0,(limit||8)*3);
   return filterPlausibleSessions(pool).slice(0,limit||8);
 }
 // `isFloor` (2026-08-08, user's correction): a real historical average already reflects true
@@ -2854,15 +2862,68 @@ function formatMinutes(t,isFloor){
 // exerciseIds/routineId are used to fall back to the old formula estimate when there isn't yet
 // enough real history; totalSets is the actual/predicted set count to scale the real average by.
 // Returns {sec,isFloor} — see formatMinutes for what isFloor changes about the displayed number.
-function estimateSecondsForSets(totalSets,exerciseIds,routineId){
+// ── PACE BY KIND OF EXERCISE (2026-12-20.2) ──
+// Learned from YOUR sessions that carry set time-stamps (doneAt): every exercise / superset slot whose sets are all the same kind (compound, isolation, calves) gives
+// seconds per set = the slot's time (previous completed set -> its last completed set, minus any Pause for later) / its sets. Median over the last 90 days; a kind only
+// counts once 10+ of its sets have been timed, so until then estimates keep using the routine's own history or the rest-time formula.
+let _paceCache=null,_paceAt=0,_paceSig='';
+function getPaceByKind(){
+  const h=state.history||[],now=Date.now(),sig=h.length+'|'+(h[0]?(h[0].id||h[0].date||''):'');
+  if(_paceCache!==null&&_paceSig===sig&&now-_paceAt<30000)return _paceCache||null;
+  const samples={compound:[],isolation:[],calves:[]},cutoff=now-90*864e5;
+  h.forEach(w=>{
+    if(!w||!Array.isArray(w.exercises)||!w.startedAt||!(Date.parse(w.date)>=cutoff))return;
+    const start=Date.parse(w.startedAt)||0;if(!start)return;
+    const pauses=Array.isArray(w.pauses)?w.pauses:[];
+    const net=(a,b)=>{let ms=b-a;pauses.forEach(p=>{const lo=Math.max(a,p.from),hi=Math.min(b,p.to);if(hi>lo)ms-=hi-lo;});return Math.max(0,ms);};
+    const slots={};
+    w.exercises.forEach((ex,ei)=>{
+      if(!ex)return;
+      const key=ex.supersetGroup!=null?'g'+ex.supersetGroup:'e'+ei,kind=restKindFor(getExercise(ex.exId),{});
+      (ex.sets||[]).forEach(s=>{
+        if(!s||!s.done||!s.doneAt||(s.type&&s.type!=='normal'))return;
+        const sl=slots[key]||(slots[key]={first:s.doneAt,last:s.doneAt,n:0,kinds:new Set()});
+        if(s.doneAt<sl.first)sl.first=s.doneAt;if(s.doneAt>sl.last)sl.last=s.doneAt;sl.n++;sl.kinds.add(kind);
+      });
+    });
+    let prevEnd=start;
+    Object.keys(slots).sort((a,b)=>slots[a].first-slots[b].first).forEach(k=>{
+      const sl=slots[k],sec=net(prevEnd,sl.last)/1000;prevEnd=sl.last;
+      if(sl.kinds.size!==1)return;
+      const per=sec/sl.n,kind=[...sl.kinds][0];
+      if(per<20||per>600||!samples[kind])return;
+      samples[kind].push({per,n:sl.n});
+    });
+  });
+  const out={};let any=false;
+  Object.keys(samples).forEach(kind=>{
+    const a=samples[kind],n=a.reduce((t,x)=>t+x.n,0);
+    if(n>=10){const s=a.map(x=>x.per).sort((x,y)=>x-y);out[kind]=s[Math.floor(s.length/2)];any=true;}
+  });
+  _paceCache=any?out:false;_paceAt=now;_paceSig=sig;
+  return any?out:null;
+}
+function estimateSecondsForSets(totalSets,exerciseIds,routineId,predictedSetsByExId){
   const sessions=getRoutineHistorySessions(routineId,8);
   if(sessions.length>=2){
     let totalSec=0,totalDoneSets=0;
     sessions.forEach(w=>{
       const doneSets=w.exercises.reduce((a,ex)=>a+ex.sets.filter(s=>s.done).length,0);
-      if(doneSets>0){totalSec+=w.duration;totalDoneSets+=doneSets;}
+      if(doneSets>0){totalSec+=sessionSecs(w);totalDoneSets+=doneSets;}
     });
     if(totalDoneSets>0)return{sec:(totalSec/totalDoneSets)*totalSets,isFloor:false};
+  }
+  // not enough sessions of THIS routine yet: use your own measured pace per kind of exercise when every exercise's kind has one (2026-12-20.2)
+  const pace=getPaceByKind();
+  if(pace&&exerciseIds&&exerciseIds.length){
+    let sec=0,ok=true;
+    exerciseIds.forEach(exId=>{
+      const k=restKindFor(getExercise(exId),{});
+      if(pace[k]==null){ok=false;return;}
+      const sets=(predictedSetsByExId&&predictedSetsByExId[exId]!=null)?predictedSetsByExId[exId]:getLastLoggedSetCount(exId,3);
+      sec+=sets*pace[k];
+    });
+    if(ok&&sec>0)return{sec,isFloor:false};
   }
   let t=0;
   (exerciseIds||[]).forEach(exId=>{
@@ -2881,7 +2942,7 @@ function estimateRoutineTime(exerciseIds,routineId,predictedSetsByExId){
     sc=getLastLoggedSetCount(exId,3);
     predictedSets+=sc;
   });
-  const est=estimateSecondsForSets(predictedSets,exerciseIds,routineId);
+  const est=estimateSecondsForSets(predictedSets,exerciseIds,routineId,predictedSetsByExId);
   return formatMinutes(est.sec,est.isFloor);
 }
 // BUG FIX (2026-08-07): estimateRoutineTime's own per-exercise lookback ("however many sets were
@@ -2916,7 +2977,7 @@ function getAvgSecondsPerSet(routineId){
     let totalSec=0,totalDoneSets=0;
     sessions.forEach(w=>{
       const doneSets=w.exercises.reduce((a,ex)=>a+ex.sets.filter(s=>s.done).length,0);
-      if(doneSets>0){totalSec+=w.duration;totalDoneSets+=doneSets;}
+      if(doneSets>0){totalSec+=sessionSecs(w);totalDoneSets+=doneSets;}
     });
     if(totalDoneSets>0)return totalSec/totalDoneSets;
   }
@@ -4635,7 +4696,7 @@ function renderEditRoutineExList(){
 // the sets stepper writes r.setCounts[exId]: the number of WORKING sets the NEXT workout starts with (see applyPlannedSetCount in buildRoutineSeedPlan). Once a
 // workout of that routine is saved (clearPlannedSetCounts) history takes over again, exactly as before, so "+ Routine Set" / skipped sets keep working.
 function routineUsesAutoVolume(r){
-  try{const c=getActiveMesoContextForRoutine(r.id);const m=c&&state.mesocycles[c.mesoIdx];return !!(m&&m.autoVolumeDistribution&&!m.plainMode&&m.phase==='training');}catch(e){return false;}
+  try{const c=getActiveMesoContextForRoutine(r.id);const m=c&&state.mesocycles[c.mesoIdx];return !!(m&&m.autoVolumeDistribution&&!mesoIsPlain(m)&&m.phase==='training');}catch(e){return false;}
 }
 function getRoutineEffectiveSetCount(r,id){
   const plan=(r.setCounts&&r.setCounts[id])|0;if(plan>0)return plan;
@@ -6552,8 +6613,17 @@ function getRIRAnchoredReps(m,exId,targetRIR){
 // number of sets and leaves weight/reps exactly as resolved — with the target effort
 // (deloadTargetRIR) shown as guidance rather than mechanically enforced, since RIR is
 // self-reported everywhere else in the app too.
+// ── ONE GATE for every automatic change a meso makes to a session (2026-12-20.2) ──
+// Added sets (volume ramp), auto volume distribution, RIR targets, deload / reset set changes and the early-deload check all ask mesoIsPlain(m) first. A meso is "plain" when
+// its Run routines as written switch is on, OR when this particular session was started "as written" (the choice in the pre-start sheet).
+var startAsWrittenOnce=false,pendingStartAsWritten=false; // var, not let: the boot code (line ~4440) runs before this line and already reaches mesoIsPlain
+function mesoIsPlain(m){
+  if(!m)return false;
+  if(m.plainMode||startAsWrittenOnce)return true;
+  return !!(activeWorkout&&activeWorkout.asWritten&&activeWorkout.sourceRoutineId&&(m.routineIds||[]).includes(activeWorkout.sourceRoutineId));
+}
 function getMesoSetAdjustments(m,exId,routineId,repRange){
-  if(!m||m.plainMode)return null; // 2026-12-20 (user: "no ramps whatsoever"): a meso set to Run routines as written never changes a routine
+  if(!m||mesoIsPlain(m))return null; // 2026-12-20 (user: "no ramps whatsoever"): a meso set to Run routines as written never changes a routine
   const exData=getExercise(exId)||{};
   const isBW=exData.bw==='bw';
   if(m.phase==='deload'){
@@ -6738,7 +6808,7 @@ function getMesoPassWorkoutCount(m){
   return (state.history||[]).filter(w=>w&&w.mesoId===m.id&&w.mesoProgress&&w.mesoProgress.repeat===passRepeat).length;
 }
 function getMesoTargetRIR(m,rotNumOverride,commit){
-  if(!m||m.plainMode)return null; // 2026-12-20 (user: "no ramps whatsoever"): a meso set to Run routines as written never changes a routine
+  if(!m||mesoIsPlain(m))return null; // 2026-12-20 (user: "no ramps whatsoever"): a meso set to Run routines as written never changes a routine
   if(m.phase==='finished')return null;
   if(m.phase==='deload')return{deload:true,rir:m.deloadTargetRIR!=null?m.deloadTargetRIR:4};
   if(!m.rirRampEnabled)return null;
@@ -7198,7 +7268,7 @@ function getMesoMuscleTargetRIR(m,muscle){
 // already per-muscle. This is the one shared resolution point both buildRoutineSeedPlan call
 // sites now go through, so behavior is consistent regardless of which flow started the session.
 function resolveTargetRIR(activeMeso,mesoRIRInfo,muscle){
-  if(activeMeso&&activeMeso.continuousVolumeMode&&!activeMeso.plainMode){
+  if(activeMeso&&activeMeso.continuousVolumeMode&&!mesoIsPlain(activeMeso)){
     try{
       const perMuscle=getMesoMuscleTargetRIR(activeMeso,muscle);
       if(perMuscle)return perMuscle;
@@ -7318,7 +7388,7 @@ function getMesoMuscleVolumeTarget(m,muscle){
 // target this feeds. Returns {muscle,delta} entries so a discarded/empty session can revert
 // exactly what it granted (see revertGrantedPhaseBCredits).
 function grantMuscleVolumeProgress(m,routineIdOrExIds){
-  if(!m||m.plainMode)return[]; // 2026-12-20 (user: "no ramps whatsoever"): a meso set to Run routines as written never changes a routine
+  if(!m||mesoIsPlain(m))return[]; // 2026-12-20 (user: "no ramps whatsoever"): a meso set to Run routines as written never changes a routine
   if(!mesoHasActivePriority(m)&&!m.continuousVolumeMode)return[];
   // 2026-08-21 (Auto Session): accepts an array of exercise IDs directly, not just a routineId —
   // Auto Session has no backing routine object to read exerciseIds from, since it assembles its
@@ -7528,7 +7598,7 @@ function scaleSharesToCap(shares,cap){
 // train it here — which is what lets some exercises land on 0 sets when the budget is smaller than
 // the exercise count, per the user's original explicit ask.
 function getMesoAutoVolumeAllocation(m,routineId,routinePos){
-  if(!m||m.plainMode)return null; // 2026-12-20 (user: "no ramps whatsoever"): a meso set to Run routines as written never changes a routine
+  if(!m||mesoIsPlain(m))return null; // 2026-12-20 (user: "no ramps whatsoever"): a meso set to Run routines as written never changes a routine
   const r=getRoutine(routineId);if(!r)return null;
   const exIds=(r.exerciseIds||[]).filter(id=>!isExerciseInjured(id));
   const byMuscle={};
@@ -7642,7 +7712,7 @@ function getMesoAutoVolumeAllocation(m,routineId,routinePos){
 // not just through yesterday. Every other caller (preview, workout start) leaves this off and
 // behaves exactly as before.
 function getMesoVolumeSuggestions(m,routineId,liveMode){
-  if(!m||m.plainMode||m.phase!=='training')return null; // 2026-12-20 (user: "no ramps whatsoever"): a meso set to Run routines as written never changes a routine
+  if(!m||mesoIsPlain(m)||m.volumeRampEnabled===false||m.phase!=='training')return null; // 2026-12-20 (user: "no ramps whatsoever"): a meso set to Run routines as written never changes a routine
   const r=getRoutine(routineId);
   if(!r)return null;
   const groups={};
@@ -7765,7 +7835,7 @@ function getMesoVolumeSuggestions(m,routineId,liveMode){
 // the other direction — the real ≥2 check downstream (applyEfficientVolumeSwap, at apply time)
 // only catches false positives, never false negatives like that.
 function getEfficientVolumeEligibility(m,routineId,routineIdx){
-  if(!m||m.plainMode||m.phase!=='training'||!m.rirRampEnabled)return null;
+  if(!m||mesoIsPlain(m)||m.phase!=='training'||!m.rirRampEnabled)return null;
   const rirInfo=getMesoTargetRIR(m);
   if(!rirInfo||rirInfo.deload||rirInfo.rir==null||rirInfo.rir>1)return null;
   const r=getRoutine(routineId);if(!r)return null;
@@ -7802,7 +7872,7 @@ function formatMesoVolumeNote(suggestions,mode){
 // exercises' top sets are a genuine decline versus their last two sessions. Only called on a
 // workout that was just logged (and already saved to history) while still mid-pass.
 function checkEarlyDeloadSignals(m,workoutExercises){
-  if(!m||m.plainMode)return null; // 2026-12-20 (user: "no ramps whatsoever"): a meso set to Run routines as written never changes a routine
+  if(!m||mesoIsPlain(m))return null; // 2026-12-20 (user: "no ramps whatsoever"): a meso set to Run routines as written never changes a routine
   // 'off' no longer means "skip detection" \u2014 for a deload-enabled meso under the MV\u2192MRV
   // redesign there's no other way to ever end a training phase, so 'off' now behaves exactly
   // like 'auto' (compute the signal, deload automatically on it, no confirmation dialog) rather
@@ -7985,6 +8055,8 @@ function openMesoSettingsModal(){
   document.getElementById('meso-set-rotations').value=m.rotationsPerMeso||4;
   document.getElementById('meso-set-repeats').value=m.mesoRepeats||0;
   document.getElementById('meso-set-plain').checked=!!m.plainMode;
+  document.getElementById('meso-set-volume-ramp').checked=m.volumeRampEnabled!==false;
+  {const _t=document.getElementById('meso-settings-title');if(_t)_t.textContent='Cycle Settings \u2014 '+(m.name||'Cycle')+(state.activeMesoId===m.id?' (active)':' (NOT the active cycle)');}
   document.getElementById('meso-set-auto-volume').checked=!!m.autoVolumeDistribution;
   document.getElementById('meso-set-auto-volume-cap').value=m.autoVolumeSessionCap||'';
   document.getElementById('meso-set-continuous-volume').checked=!!m.continuousVolumeMode;
@@ -8042,6 +8114,7 @@ function saveMesoSettings(){
   const repeats=parseInt(document.getElementById('meso-set-repeats').value);
   m.rotationsPerMeso=(!isNaN(rotations)&&rotations>0)?rotations:(m.rotationsPerMeso||4);
   m.mesoRepeats=(!isNaN(repeats)&&repeats>=0)?repeats:(m.mesoRepeats||0);
+  m.volumeRampEnabled=document.getElementById('meso-set-volume-ramp').checked;
   m.plainMode=document.getElementById('meso-set-plain').checked;if(m.plainMode&&m.phase==='deload')m.phase='training'; // 2026-12-20: run routines as written
   m.autoVolumeDistribution=document.getElementById('meso-set-auto-volume').checked;
   const capVal=parseInt(document.getElementById('meso-set-auto-volume-cap').value,10);
@@ -9598,12 +9671,34 @@ function beginRoutineWithSorenessCheck(i){
 // full-set auto-add) — unrelated to Efficient Volume below; shown whenever the ramp actually has
 // something due this rotation, regardless of whether Efficient Volume's own gates are met.
 function renderVolumeModePicker(r,activeMeso){
-  // MV\u2192MRV redesign (automation decision): ramp-due volume now applies automatically rather
-  // than as an opt-in choice — the Plain/Extra Sets picker that let a session skip the added set
-  // is removed. pendingVolumeMode stays fixed at its long-standing 'extra' default so
-  // startRoutineWorkout's volumeMode plumbing (and the note text below) needs no other changes.
+  // 2026-12-20.2: the old Plain/Extra picker stays gone (ramp-due volume applies automatically), but the pre-start sheet now SAYS what the cycle is about to change
+  // (set counts compared with the routine as saved) and lets this one session start as written instead.
   const el=document.getElementById('volume-mode-section');if(!el)return;
   el.style.display='none';
+  pendingStartAsWritten=false;
+  if(!r||!activeMeso||mesoIsPlain(activeMeso)||pendingSorenessRoutineIdx==null)return;
+  const changes=previewMesoSetChanges(pendingSorenessRoutineIdx);
+  if(!changes.length)return;
+  const lab=el.querySelector('.input-label');if(lab)lab.textContent='Automatic changes today';
+  const opts=document.getElementById('volume-mode-options');
+  if(opts)opts.innerHTML='<div class="small text2" style="line-height:1.55;margin-bottom:8px">This cycle will change today\'s sets:<br>'+changes.map(escHtml).join('<br>')+'</div>'
+    +'<label style="display:flex;align-items:center;gap:8px;font-size:13px"><input type="checkbox" id="start-as-written-cb" style="width:auto" onchange="pendingStartAsWritten=this.checked"/> Start as written instead (this session only)</label>';
+  el.style.display='';
+}
+// Set counts the cycle would give this routine today vs. the routine as saved - ["Squat: 4 -> 5 sets", ...]. Two dry runs of the real seeding code (commit:false, no side effects).
+function previewMesoSetChanges(routineIdx){
+  try{
+    const norm=buildRoutineSeedPlan(routineIdx,false);
+    let plain;startAsWrittenOnce=true;try{plain=buildRoutineSeedPlan(routineIdx,false);}finally{startAsWrittenOnce=false;}
+    if(!norm||!plain)return[];
+    const count=(plan,exId)=>{const e=plan.exercises.find(x=>x.exId===exId);return e?(e.sets||[]).length+((plan.addSetExIds&&plan.addSetExIds.has(exId))?1:0):0;};
+    const out=[];
+    plain.exercises.forEach(pe=>{
+      const a=count(plain,pe.exId),b=count(norm,pe.exId);
+      if(a!==b){const ex=getExercise(pe.exId);out.push(((ex&&ex.name)||'Exercise').split(' \u00b7 ')[0]+': '+a+' \u2192 '+b+' sets');}
+    });
+    return out;
+  }catch(e){return[];}
 }
 // EFFICIENT VOLUME toggle (redesigned 2026-08-06): independent of the ramp-due-volume picker
 // above — swaps the LAST planned set of each eligible exercise for a myo/drop-set chain, once
@@ -9682,11 +9777,12 @@ function confirmSorenessAndStart(){
   const i=pendingSorenessRoutineIdx;
   const scores={...sorenessDraft};
   const volumeMode=pendingVolumeMode;
+  const asWritten=pendingStartAsWritten;pendingStartAsWritten=false;
   const efficientVolumeOn=pendingEfficientVolumeOn;
   document.getElementById('modal-soreness').classList.remove('open');
   pendingSorenessRoutineIdx=null;
   pendingEfficientEligibility=null;
-  if(i!=null)startRoutineWorkout(i,scores,volumeMode,efficientVolumeOn);
+  if(i!=null)startRoutineWorkout(i,scores,volumeMode,efficientVolumeOn,asWritten);
 }
 // BUG FIX (2026-08-27, user's report: "when I click to run it, it doesn't ask the pre workout
 // muscle questions about recovery"): Auto Session/Auto Routine never went through
@@ -9957,17 +10053,18 @@ function buildRoutineSeedPlan(routineIdx,commit){
   }
   return{r,activeMeso,mesoRIRInfo,volSuggestions,addSetExIds,exercises,mesoNote,grantedPhaseBCredits,grantedVolumeProgress,activeMesoId:activeMeso?activeMeso.id:null};
 }
-function startRoutineWorkout(i,sorenessScores,volumeMode,efficientVolumeOn){
-  volumeMode=volumeMode||'extra'; // other direct entry points (meso quick-start, Revisit, Routine Detail Start) bypass the picker — default preserves today's existing always-auto-add behavior for them
+function startRoutineWorkout(i,sorenessScores,volumeMode,efficientVolumeOn,asWritten){
+  volumeMode=asWritten?'plain':(volumeMode||'extra'); // other direct entry points (meso quick-start, Revisit, Routine Detail Start) bypass the picker — default preserves today's existing always-auto-add behavior for them
   // BUG FIX: set BEFORE buildRoutineSeedPlan (which computes every set's target via getSetTarget)
   // so soreness-based weight capping actually sees this session's real scores instead of nothing —
   // see the comment above getSetTarget's own soreness read for the full story.
   pendingSorenessForSeeding=sorenessScores||{};
-  const plan=buildRoutineSeedPlan(i,true);
+  let plan;startAsWrittenOnce=!!asWritten;try{plan=buildRoutineSeedPlan(i,true);}finally{startAsWrittenOnce=false;}
   pendingSorenessForSeeding=null;
   if(!plan)return;
   const{r,activeMeso,mesoRIRInfo,volSuggestions,addSetExIds,exercises,mesoNote,grantedPhaseBCredits,grantedVolumeProgress,activeMesoId}=plan;
   beginWorkout(r.name,exercises,r.id,[...(r.exerciseIds||[])]);
+  if(asWritten&&activeWorkout)activeWorkout.asWritten=true; // the cycle makes no automatic changes to this session, mid-session checks included
   if(activeWorkout&&grantedPhaseBCredits&&grantedPhaseBCredits.length){
     // Stashed so a Discard (cancelWorkout) can revert exactly these — see the fix comment above
     // buildRoutineSeedPlan's commit block.
@@ -10128,6 +10225,7 @@ function getSupersetColor(gid){
 function saveActiveWorkoutDraft(){
   try{
     if(activeWorkout){
+      const notesEl=document.getElementById('workout-notes');if(notesEl)activeWorkout.notes=notesEl.value; // otherwise only copied across when the workout is finished
       localStorage.setItem('forge_active_draft',JSON.stringify({activeWorkout,activeMesoContext,savedAt:Date.now()}));
     }else{
       localStorage.removeItem('forge_active_draft');
@@ -10143,6 +10241,18 @@ function scheduleSaveActiveWorkoutDraft(){
   if(draftSaveDebounceTimer)clearTimeout(draftSaveDebounceTimer);
   draftSaveDebounceTimer=setTimeout(()=>{draftSaveDebounceTimer=null;saveActiveWorkoutDraft();},500);
 }
+// 2026-12-23 (user: after the app closed mid-workout, Resume kept the clock but lost the ticks): the draft was only written when the whole workout was
+// redrawn, and ticking or typing a set only redraws that exercise. Now any tap or edit during a workout queues a save, and leaving the app writes it at once.
+// Both do nothing without a live workout, because saving with none would delete a paused one.
+function saveDraftAfterEdit(){if(activeWorkout)scheduleSaveActiveWorkoutDraft();}
+function flushWorkoutDraft(){
+  if(!activeWorkout)return;
+  if(draftSaveDebounceTimer){clearTimeout(draftSaveDebounceTimer);draftSaveDebounceTimer=null;}
+  saveActiveWorkoutDraft();
+}
+['click','input','change','touchend'].forEach(t=>document.addEventListener(t,saveDraftAfterEdit,{capture:true,passive:true}));
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flushWorkoutDraft();});
+window.addEventListener('pagehide',flushWorkoutDraft);
 function checkForWorkoutDraft(){
   const draft=getSavedDraft();
   if(!draft)return;
@@ -13309,7 +13419,7 @@ function autoLinkNewSessionExercise(newIdx){
 // Exercises only ever link if ALL of them were together in ONE known group. A SUBSET of a real group counts (a 4-exercise superset with only 2 of its exercises in the
 // session still links those 2), but pairs from different supersets are never chained into a bigger group - so nothing that wasn't really done can appear, and the size
 // of a linked group can never exceed what you have done (no cap needed). Forgotten combinations live in state.autoRoutineSupersetExcluded (arrays of exercise ids).
-let _ssKnownCache=null,_ssKnownAt=0,_ssKnownSig='',_ssDisplayMeta=[];
+var _ssKnownCache=null,_ssKnownAt=0,_ssKnownSig='',_ssDisplayMeta=[]; // var: reachable from boot code that runs earlier in the script
 function _ssSignature(){
   const h=state.history||[],rs=state.routines||[],last=h.length?h[h.length-1]:null,first=h.length?h[0]:null;
   return h.length+'|'+(last?(last.id||last.date||''):'')+'|'+(first?(first.id||first.date||''):'')+'|'+rs.length+'|'
@@ -14853,7 +14963,7 @@ function reconcileRampExtraSets(){
   if(!activeWorkout||!activeWorkout.exercises)return;
   if(!activeMesoContext)return;
   const m=state.mesocycles[activeMesoContext.mesoIdx];
-  if(!m||m.plainMode||!activeWorkout.sourceRoutineId)return;
+  if(!m||mesoIsPlain(m)||!activeWorkout.sourceRoutineId)return;
   const liveSuggestions=getMesoVolumeSuggestions(m,activeWorkout.sourceRoutineId,true);
   const stillNeeded={};
   (liveSuggestions||[]).forEach(s=>{if(s.action==='add_set')stillNeeded[s.muscle]=true;});
@@ -14876,6 +14986,7 @@ function toggleMyoBurstDone(exIdx,setIdx,burstIdx){
   set.myoBursts[burstIdx].done=!set.myoBursts[burstIdx].done;
   renderSets(exIdx);
   updateWorkoutStats();
+  flushWorkoutDraft();
   if(set.myoBursts[burstIdx].done){
     if(set.myoBursts.every(b=>b.done)){
       finishSetSlot(exIdx,setIdx,{chainComplete:true});
@@ -14967,6 +15078,7 @@ function toggleSetDone(exIdx,setIdx){
   }
   renderSets(exIdx);
   updateWorkoutStats();
+  flushWorkoutDraft();
   if(set.done){
     const ex=activeWorkout.exercises[exIdx];
     // Myo activation set: bursts still need to happen right after (myo-rep protocol is a brief
@@ -18394,6 +18506,12 @@ function drawHistoryTrendSparkline(canvasId,exId,cutoffDate){
 //   SupersetMin      = the same but for a whole superset group, shown on each member - supersets interleave, so their time can't be split per exercise.
 //   SlotSets         = completed sets in that exercise / superset (ExerciseMin or SupersetMin divided by this is the time per set).
 //   RestTarget/RestKind = the rest the timer was set to after this set (kind 'between' = the stopwatch between superset exercises, no target).
+const FORGE_BUILD='2026-12-20.2'; // written into every backup / routines export so a file says which build made it
+// IsWarmup flags warm-up sets; WorkingSetNo counts only working sets (warm-ups blank), so "Set" (which counts every set) is not the only numbering.
+function csvWarmupCols(ex,i){
+  const sets=ex.sets||[],s=sets[i],warm=!!(s&&s.type==='warmup');
+  return[warm?'TRUE':'FALSE',warm?'':sets.slice(0,i+1).filter(x=>x&&x.type!=='warmup').length];
+}
 function csvTimeOnly(ms){return ms?new Date(ms).toLocaleTimeString('en-GB',{hour12:false}):'';}
 function csvWorkoutTiming(w){
   const endMs=Date.parse(w.endedAt||w.date)||0,dur=Number(w.duration)||0,hasStart=!!w.startedAt;
@@ -18421,21 +18539,47 @@ function csvWorkoutTiming(w){
 }
 function exportHistory(){
   if(!state.history.length){alert('No workout history to export.');return;}
-  const rows=[['Date','Workout','Exercise','Set','Type','Weight(kg)','Reps','Effort','Mode','Volume','Notes','TimeSource','StartTime','EndTime','SessionMin','ActiveMin','SetDoneTime','SecsSincePrevSet','ExerciseMin','SupersetMin','SlotSets','RestTarget','RestKind','RepsL','RepsR']];
+  const rows=[['Date','Workout','Exercise','Set','Type','Weight(kg)','Reps','Effort','Mode','Volume','Notes','TimeSource','StartTime','EndTime','SessionMin','ActiveMin','SetDoneTime','SecsSincePrevSet','ExerciseMin','SupersetMin','SlotSets','RestTarget','RestKind','RepsL','RepsR','IsWarmup','WorkingSetNo']];
   (state.history||[]).forEach(w=>{
     if(!w)return;
     const date=new Date(w.date).toLocaleDateString('en-GB');
     const tm=csvWorkoutTiming(w);
+    let notesDone=false; // the session note appears once per workout, not on every set row
     (w.exercises||[]).forEach((ex,exIdx)=>{
       if(!ex)return;
       const exData=getExercise(ex.exId);
       const modeLbl=ex.useRIR?'RIR':'RPE';
-      (ex.sets||[]).forEach((s,i)=>{if(s&&s.done)rows.push([date,w.name,exData?exData.name:'?',i+1,s.type||'normal',s.weight||0,s.reps||0,s.rpe!=null?s.rpe:'',s.rpe!=null?modeLbl:'',((s.weight||0)*(s.reps||0)).toFixed(0),w.notes||''].concat(tm.cols(exIdx,i,s)));});
+      (ex.sets||[]).forEach((s,i)=>{if(s&&s.done)rows.push([date,w.name,exData?exData.name:'?',i+1,s.type||'normal',s.weight||0,s.reps||0,s.rpe!=null?s.rpe:'',s.rpe!=null?modeLbl:'',((s.weight||0)*(s.reps||0)).toFixed(0),(notesDone?'':(notesDone=true,w.notes||''))].concat(tm.cols(exIdx,i,s),csvWarmupCols(ex,i)));});
     });
   });
   const csv=rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\n');
   const a=document.createElement('a');a.href='data:text/csv;charset=utf-8,'+encodeURIComponent(csv);
   a.download='forge-workouts-'+new Date().toISOString().split('T')[0]+'.csv';a.click();
+}
+
+// One row per workout (2026-12-20.2): when it started and ended, how long it took, how long of that was actual training, sets, volume. Pairs with the per-set CSV.
+function exportSessionsCSV(){
+  if(!(state.history||[]).length){alert('No workouts to export yet.');return;}
+  const rows=[['Date','Workout','StartTime','EndTime','SessionMin','ActiveMin','PausedMin','DoneSets','Exercises','VolumeKg','Cycle','TimeSource','Notes']];
+  (state.history||[]).forEach(w=>{
+    if(!w)return;
+    const endMs=Date.parse(w.endedAt||w.date)||0,dur=Number(w.duration)||0,hasStart=!!w.startedAt;
+    const startMs=hasStart?(Date.parse(w.startedAt)||0):((endMs&&dur)?endMs-dur*1000:0);
+    let done=0,vol=0,exN=0;
+    (w.exercises||[]).forEach(ex=>{
+      if(!ex)return;
+      const ds=(ex.sets||[]).filter(s=>s&&s.done);
+      if(ds.length)exN++;done+=ds.length;
+      ds.forEach(s=>{vol+=(s.weight||0)*(s.reps||0);});
+    });
+    const meso=w.mesoId?(state.mesocycles||[]).find(m=>m.id===w.mesoId):null;
+    rows.push([endMs?new Date(endMs).toLocaleDateString('en-GB'):'',w.name||'',csvTimeOnly(startMs),csvTimeOnly(endMs),dur?Math.round(dur/6)/10:'',
+      w.activeSecs!=null?Math.round(w.activeSecs/6)/10:'',w.pausedSecs!=null?Math.round(w.pausedSecs/6)/10:'',done,exN,Math.round(vol),meso?meso.name:'',
+      hasStart?'recorded':((endMs&&dur)?'estimated':''),w.notes||'']);
+  });
+  const csv=rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\n');
+  const a=document.createElement('a');a.href='data:text/csv;charset=utf-8,'+encodeURIComponent(csv);
+  a.download='forge-sessions-'+new Date().toISOString().split('T')[0]+'.csv';a.click();
 }
 
 // ── WEEKLY REVIEW ──
@@ -19644,7 +19788,8 @@ function resetAllSettingsToDefault(){
 // BACKUP & RESTORE (local file)
 // ============================================================
 function exportBackup(){
-  const data=JSON.stringify(state,null,2);
+  // 2026-12-20.2: the file says which build wrote it and when (exportMeta is stripped again on restore)
+  const data=JSON.stringify(Object.assign({},state,{exportMeta:{appBuild:FORGE_BUILD,exportedAt:new Date().toISOString(),sessions:(state.history||[]).length,routines:(state.routines||[]).length}}),null,2);
   const a=document.createElement('a');
   a.href='data:application/json;charset=utf-8,'+encodeURIComponent(data);
   a.download='forge-backup-'+new Date().toISOString().split('T')[0]+'.json';
@@ -19660,6 +19805,7 @@ function importBackup(file){
       if(data.forgeExport==='routines'){alert('This is a routines file, not a full backup. Restoring it would wipe your history. Use the routine import instead.');return;}
       if(!data.exercises||!data.routines||!Array.isArray(data.history)){alert('This doesn\'t look like a valid FORGE backup file.');return;}
       if(!confirm('This will replace ALL current data with the backup. Continue?'))return;
+      delete data.exportMeta;
       state=data;
       save();
       location.reload();
@@ -19688,6 +19834,7 @@ function downloadRoutineExport(routines,filenameLabel){
   const payload={
     forgeExport:'routines',
     version:1,
+    appBuild:FORGE_BUILD,
     exportedAt:new Date().toISOString(),
     routines:routines.map(r=>{
       const out={name:r.name,desc:r.desc||'',exerciseIds:[...(r.exerciseIds||[])],repRanges:{...(r.repRanges||{})},rirModes:{...(r.rirModes||{})}};
