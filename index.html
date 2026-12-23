@@ -216,6 +216,13 @@ body.kp-open #exercises-container{padding-bottom:calc(var(--kp-h,240px) + 90px);
 .kp-grid button{height:44px;border:1px solid var(--border);border-radius:10px;background:var(--bg3);color:var(--text);font-size:18px;font-weight:700;font-family:inherit;touch-action:manipulation;}
 .kp-grid button.kp-go{background:var(--accent);border-color:var(--accent);color:#111;font-size:15px;}
 .set-input.kp-active{outline:2px solid var(--accent);}
+/* readonly + no selection: Android opened its own keyboard and copy/paste bar over the keypad (user's screenshot) */
+#exercises-container .set-input[readonly]{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;}
+body.kp-open .timer-bar{padding:4px 14px;}
+body.kp-open .timer-bar>div:first-child{display:flex;align-items:baseline;gap:10px;}
+body.kp-open .timer-bar>div:first-child *{font-size:15px!important;margin:0!important;}
+#kp-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;}
+.kp-top button{white-space:nowrap;flex-shrink:0;}
 .workout-header.compact,body.kp-open .workout-header{padding-top:8px;padding-bottom:8px;}
 .workout-header.compact>*:not(.workout-stats),body.kp-open .workout-header>*:not(.workout-stats){display:none!important;}
 .workout-header.compact .workout-stats,body.kp-open .workout-header .workout-stats{margin:0;}
@@ -867,7 +874,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-23.5</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-23.6</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -10339,6 +10346,7 @@ function kpPress(k){
 }
 document.getElementById('set-keypad').addEventListener('pointerdown',e=>e.preventDefault()); // keeps the box focused
 document.getElementById('set-keypad').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(b)kpPress(b.dataset.k);});
+document.getElementById('exercises-container').addEventListener('contextmenu',e=>{if(e.target.matches('.set-input'))e.preventDefault();});
 document.addEventListener('focusin',e=>{
   if(e.target.matches&&e.target.matches('#exercises-container .set-input[inputmode="none"]'))openSetKeypad(e.target);
   else if(kpInput)closeSetKeypad();
@@ -14896,17 +14904,17 @@ function renderSets(exIdx){
         :((set.prevRepsL||set.prevRepsR)?(isBW?(set.prevRepsL||0)+'/'+(set.prevRepsR||0)+'r':(set.prevWeight||0)+'kg\n'+(set.prevRepsL||0)+'/'+(set.prevRepsR||0)+'r'):'—'))
       :(ps?(isBW?ps.reps+'r':(ps.weight||0)+'kg\n'+(ps.reps||0)+'r')
         :(set.prevWeight||set.prevReps?(isBW?(set.prevReps||0)+'r':(set.prevWeight||0)+'kg\n'+(set.prevReps||0)+'r'):'—'));
-    const weightCellHtml=isBW?'':'<td><input class="set-input'+(isPR?' pr-input':'')+'" type="number" inputmode="none" data-dec="1" value="'+(set.weight||(set.zeroWeight?'0':''))+'" placeholder="'+(phWeight||(phWeight===0?'0':'—'))+'" onchange="updateSet('+exIdx+','+setIdx+',\'weight\',this.value,this)" onfocus="this.select()"/></td>';
+    const weightCellHtml=isBW?'':'<td><input class="set-input'+(isPR?' pr-input':'')+'" type="number" inputmode="none" readonly data-dec="1" value="'+(set.weight||(set.zeroWeight?'0':''))+'" placeholder="'+(phWeight||(phWeight===0?'0':'—'))+'" onchange="updateSet('+exIdx+','+setIdx+',\'weight\',this.value,this)"/></td>';
     const repsCellHtml=isUni?
-      ('<td><input class="set-input'+(isPR?' pr-input':'')+'" type="number" inputmode="none" value="'+(set.repsL||'')+'" placeholder="'+(phRepsL||'—')+'" onchange="updateSet('+exIdx+','+setIdx+',\'repsL\',this.value,this)" onfocus="this.select()" style="width:38px"/></td>'
-      +'<td><input class="set-input'+(isPR?' pr-input':'')+'" type="number" inputmode="none" value="'+(set.repsR||'')+'" placeholder="'+(phRepsR||'—')+'" onchange="updateSet('+exIdx+','+setIdx+',\'repsR\',this.value,this)" onfocus="this.select()" style="width:38px"/></td>')
-      :('<td><input class="set-input'+(isPR?' pr-input':'')+'" type="number" inputmode="none" value="'+(set.reps||'')+'" placeholder="'+(phReps||'—')+'" onchange="updateSet('+exIdx+','+setIdx+',\'reps\',this.value,this)" onfocus="this.select()" style="'+(isBW?'width:44px':'')+'"/></td>');
+      ('<td><input class="set-input'+(isPR?' pr-input':'')+'" type="number" inputmode="none" readonly value="'+(set.repsL||'')+'" placeholder="'+(phRepsL||'—')+'" onchange="updateSet('+exIdx+','+setIdx+',\'repsL\',this.value,this)" style="width:38px"/></td>'
+      +'<td><input class="set-input'+(isPR?' pr-input':'')+'" type="number" inputmode="none" readonly value="'+(set.repsR||'')+'" placeholder="'+(phRepsR||'—')+'" onchange="updateSet('+exIdx+','+setIdx+',\'repsR\',this.value,this)" style="width:38px"/></td>')
+      :('<td><input class="set-input'+(isPR?' pr-input':'')+'" type="number" inputmode="none" readonly value="'+(set.reps||'')+'" placeholder="'+(phReps||'—')+'" onchange="updateSet('+exIdx+','+setIdx+',\'reps\',this.value,this)" style="'+(isBW?'width:44px':'')+'"/></td>');
     tr.innerHTML='<td><span class="set-num">'+displayNum+'</span></td>'
       +'<td><button class="btn btn-sm set-type-btn '+t.badgeClass+'" onclick="openSetTypeModal('+exIdx+','+setIdx+')">'+t.label+'</button></td>'
       +'<td><div class="prev-cell">'+escHtml(prevTxt)+'</div></td>'
       +weightCellHtml
       +repsCellHtml
-      +'<td><input class="rpe-input" type="number" inputmode="none" value="'+(set.rpe!=null?set.rpe:'')+'" placeholder="'+(set.prevRpe!=null?set.prevRpe:'—')+'" min="0" max="10" oninput="updateRPE('+exIdx+','+setIdx+',this)" style="color:'+rpeColor+'"/></td>'
+      +'<td><input class="rpe-input" type="number" inputmode="none" readonly value="'+(set.rpe!=null?set.rpe:'')+'" placeholder="'+(set.prevRpe!=null?set.prevRpe:'—')+'" min="0" max="10" oninput="updateRPE('+exIdx+','+setIdx+',this)" style="color:'+rpeColor+'"/></td>'
       +'<td><button class="complete-btn'+(set.done?' done':'')+'" onclick="toggleSetDone('+exIdx+','+setIdx+')">✓</button></td>'
       +'<td>'+(trend?TREND_ICONS[trend]:'')+'</td>';
     tbody.appendChild(tr);
@@ -14927,9 +14935,9 @@ function renderSets(exIdx){
           +'<td><span class="btn btn-sm set-type-btn badge-myo" style="pointer-events:none">Burst '+(burstIdx+1)+'</span></td>'
           +'<td class="text3 small">extends #'+(setIdx+1)+'</td>'
           +(mbIsUni
-            ?('<td></td><td><input class="set-input" type="number" inputmode="none" value="'+(mb.repsL||'')+'" onchange="updateMyoBurst('+exIdx+','+setIdx+','+burstIdx+',\'repsL\',this.value)" style="width:38px"/></td>'
-              +'<td><input class="set-input" type="number" inputmode="none" value="'+(mb.repsR||'')+'" onchange="updateMyoBurst('+exIdx+','+setIdx+','+burstIdx+',\'repsR\',this.value)" style="width:38px"/></td>')
-            :'<td></td><td><input class="set-input" type="number" inputmode="none" value="'+(mb.reps||'')+'" onchange="updateMyoBurst('+exIdx+','+setIdx+','+burstIdx+',\'reps\',this.value)"/></td>')
+            ?('<td></td><td><input class="set-input" type="number" inputmode="none" readonly value="'+(mb.repsL||'')+'" onchange="updateMyoBurst('+exIdx+','+setIdx+','+burstIdx+',\'repsL\',this.value)" style="width:38px"/></td>'
+              +'<td><input class="set-input" type="number" inputmode="none" readonly value="'+(mb.repsR||'')+'" onchange="updateMyoBurst('+exIdx+','+setIdx+','+burstIdx+',\'repsR\',this.value)" style="width:38px"/></td>')
+            :'<td></td><td><input class="set-input" type="number" inputmode="none" readonly value="'+(mb.reps||'')+'" onchange="updateMyoBurst('+exIdx+','+setIdx+','+burstIdx+',\'reps\',this.value)"/></td>')
           +'<td></td>'
           +'<td><button class="complete-btn'+(mb.done?' done':'')+'" onclick="toggleMyoBurstDone('+exIdx+','+setIdx+','+burstIdx+')">✓</button></td>'
           +'<td></td>';
