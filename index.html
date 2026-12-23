@@ -204,6 +204,9 @@ select option{background:var(--bg3);}textarea{resize:none;min-height:70px;}
 .add-set-pill-workout:active{background:var(--accent2)3d;}
 .timer-bar{position:fixed;bottom:56px;left:0;right:0;background:var(--bg3);border-top:2px solid var(--accent);padding:10px 20px;display:flex;align-items:center;gap:14px;z-index:100;transform:translateY(100%);transition:transform 0.3s ease;}
 .timer-bar.visible{transform:translateY(0);}
+.timer-bar{bottom:var(--wa-h,56px);}
+.timer-bar:not(.visible){visibility:hidden;pointer-events:none;}
+body:where(:has(.timer-bar.visible)) #exercises-container{padding-bottom:90px;}
 /* 2026-12-23: FORGE's own workout keypad, and a one-line workout header while scrolled or typing */
 #set-keypad{display:none;position:fixed;left:0;right:0;bottom:0;z-index:150;background:var(--bg2);border-top:1px solid var(--border);padding:6px 8px calc(8px + env(safe-area-inset-bottom,0px));}
 body.kp-open #set-keypad{display:block;}
@@ -874,7 +877,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-23.7</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-23.8</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -1112,6 +1115,13 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
 </div>
 
 <!-- Auto Routine Priority Status (2026-09-06) -->
+<div class="modal-overlay" id="modal-muscle-detail">
+  <div class="modal"><div class="modal-handle"></div>
+    <div class="modal-title" id="muscle-detail-title">Muscle</div>
+    <div class="modal-body" id="muscle-detail-body"></div>
+    <div class="modal-actions"><button class="btn btn-ghost flex-1" onclick="closeModal('modal-muscle-detail')">Close</button></div>
+  </div>
+</div>
 <div class="modal-overlay" id="modal-muscle-aim">
   <div class="modal"><div class="modal-handle"></div>
     <div class="modal-title" id="aim-modal-title">Aim</div>
@@ -10367,6 +10377,62 @@ document.addEventListener('click',e=>{const t=kpDownTarget||e.target;kpDownTarge
     else if(box.scrollTop>60&&box.scrollHeight-box.clientHeight>head.offsetHeight+60)head.classList.add('compact');
   },{passive:true});
 })();
+// 2026-12-23 (user: "when I click on a muscle in insights it should give me a list of the recent exercises"): the last 4 weeks for one muscle.
+function muscleDetailShort(m){
+  const done=getMuscleGroupVolumesForReview()[m]||0;
+  return Math.max(0,Math.ceil(getAutoRoutineMuscleTargetNow(m)-done-0.05));
+}
+function openMuscleDetail(m){
+  const dayOf=d=>{const x=new Date(d);x.setHours(0,0,0,0);return x.getTime();};
+  const ago=d=>{const n=Math.round((dayOf(Date.now())-dayOf(d))/864e5);return n<=0?'today':n===1?'yesterday':n+' days ago';};
+  const counted=ex=>(ex.sets||[]).filter(t=>t&&t.done&&t.type!=='warmup');
+  const best=ex=>counted(ex).reduce((b,t)=>{const w=parseFloat(t.weight)||0,r=repsMetricOf(t)||0;return Math.max(b,w?calcORM(w,r):r);},0);
+  const hist=(state.history||[]).filter(w=>w&&w.date).slice().sort((a,b)=>new Date(b.date)-new Date(a.date));
+  const byEx=new Map();let last=null;
+  hist.forEach(w=>(w.exercises||[]).forEach(ex=>{
+    const d=ex&&getExercise(ex.exId);if(!d||!counted(ex).length)return;
+    const direct=d.muscle===m,sec=!direct&&(d.secondary||'').split(',').some(x=>x.trim()===m);
+    if(!direct&&!sec)return;
+    if(!last)last=w.date;
+    if(!byEx.has(ex.exId))byEx.set(ex.exId,{d,direct,sessions:[]});
+    byEx.get(ex.exId).sessions.push({date:w.date,ex});
+  }));
+  const cutoff=Date.now()-28*864e5;
+  const setText=(t,ex)=>{
+    const w=parseFloat(t.weight)||0,reps=t.repsL!=null&&t.repsL!==''?t.repsL+'/'+t.repsR:(t.reps||repsMetricOf(t));
+    const eff=t.rpe!=null&&t.rpe!==''?' <span class="text3">'+(ex.useRIR?'RIR ':'RPE ')+t.rpe+'</span>':'';
+    return(w?w+'kg \u00d7 '+reps:reps+' reps')+(t.type&&t.type!=='normal'?' <span class="text3">'+escHtml(String(t.type))+'</span>':'')+eff;
+  };
+  const card=e=>{
+    const recent=e.sessions.filter(x=>new Date(x.date).getTime()>=cutoff);if(!recent.length)return'';
+    let trend='';
+    if(e.sessions[1]){
+      const a=best(e.sessions[0].ex),b=best(e.sessions[1].ex);
+      trend=a>b?'<span style="color:var(--green)">\u25b2 up</span>':a<b?'<span style="color:var(--orange)">\u25bc down</span>':'<span class="text3">\u25ac same</span>';
+    }
+    return'<div style="background:var(--bg3);border-radius:12px;padding:10px 12px;margin-bottom:8px">'
+      +'<div style="display:flex;justify-content:space-between;gap:8px"><span style="font-weight:700">'+escHtml(e.d.name)+'</span><span class="small" style="white-space:nowrap">'+trend+'</span></div>'
+      +(e.direct?'':'<div class="small text3">Secondary work: each set counts '+getSecondaryMuscleFraction(e.d,m)+' towards '+m+'</div>')
+      +recent.map(x=>'<div class="small" style="margin-top:6px;line-height:1.5"><span class="text3">'+new Date(x.date).toLocaleDateString('en-GB',{day:'numeric',month:'short'})+'</span><br>'+counted(x.ex).map(t=>setText(t,x.ex)).join(' \u00b7 ')+'</div>').join('')
+      +'</div>';
+  };
+  const all=[...byEx.values()],list=all.filter(e=>e.direct).map(card).join('')+all.filter(e=>!e.direct).map(card).join('');
+  const done=Math.round((getMuscleGroupVolumesForReview()[m]||0)*10)/10,aim=Math.round(getAutoRoutineMuscleTargetNow(m)*10)/10,short=muscleDetailShort(m);
+  document.getElementById('muscle-detail-title').textContent=m;
+  document.getElementById('muscle-detail-body').innerHTML=
+    '<div class="small text2" style="margin-bottom:10px">'+done+' of '+aim+' sets'+(state.reviewWindowMode==='calendar'?' this week':' in the last 7 days')+(last?' \u00b7 last trained '+ago(last):'')+'</div>'
+    +(short?'<button class="btn btn-primary btn-full" style="margin-bottom:12px" onclick="trainOneMuscle(\''+m+'\')">Train '+m+' ('+short+' set'+(short===1?'':'s')+' short)</button>':'')
+    +(list||'<div class="small text3">Nothing logged for '+m+' in the last 4 weeks.</div>');
+  openModal('modal-muscle-detail');
+}
+function trainOneMuscle(m){
+  const n=muscleDetailShort(m);closeModal('modal-muscle-detail');
+  if(n)openPickMusclesWithPlan({[m]:n},'muscle');
+}
+if(window.ResizeObserver)new ResizeObserver(()=>{
+  const h=document.getElementById('workout-actions-bar').offsetHeight;
+  if(h)document.body.style.setProperty('--wa-h',h+'px');else document.body.style.removeProperty('--wa-h');
+}).observe(document.getElementById('workout-actions-bar'));
 function checkForWorkoutDraft(){
   const draft=getSavedDraft();
   if(!draft)return;
@@ -14544,7 +14610,7 @@ function renderAutoCustomPane(){
   catch(e){console.error('pick-muscles context failed:',e);chipsEl.innerHTML='';listEl.innerHTML='<div class="small text3" style="padding:12px 0">Couldn\u2019t load your muscles \u2014 switch back to Auto.</div>';renderAutoCustomSummary();return;}
   const sel=autoCustomSel,selKeys=Object.keys(sel);
   const groupOn=arr=>{const usable=arr.filter(m=>ctx[m]&&ctx[m].usable>0);return usable.length>0&&selKeys.length===usable.length&&usable.every(m=>sel[m]!=null);};
-  chipsEl.innerHTML=getReadinessChipsHtml()+(autoCustomFromLeft?'<div class="small text3" style="margin-bottom:10px;line-height:1.45">'+(autoCustomFromLeft==='review'?'Pre-filled with the sets each muscle is short of its aim':autoCustomFromLeft==='streaks'?'Pre-filled with the sets each streak still needs to reach MEV':'Pre-filled with what\u2019s left this week')+' \u2014 each muscle capped at its per-session max.</div>':'')
+  chipsEl.innerHTML=getReadinessChipsHtml()+(autoCustomFromLeft?'<div class="small text3" style="margin-bottom:10px;line-height:1.45">'+(autoCustomFromLeft==='muscle'?'Pre-filled with the sets this muscle is short of its aim':autoCustomFromLeft==='review'?'Pre-filled with the sets each muscle is short of its aim':autoCustomFromLeft==='streaks'?'Pre-filled with the sets each streak still needs to reach MEV':'Pre-filled with what\u2019s left this week')+' \u2014 each muscle capped at its per-session max.</div>':'')
     +(autoCustomFromLeft==='review'?'<div class="acs-chips">'+[30,45,60,0].map(n=>'<button type="button" class="acs-chip'+(reviewTrimMinutes===n?' on':'')+'" onclick="setReviewTimeLimit('+n+')">'+(n?n+' min':'All')+'</button>').join('')+'</div>':'')
     +'<div class="acs-chips">'
     +'<button type="button" class="acs-chip'+(groupOn(g.upper)?' on':'')+'" onclick="autoCustomPreset(\'upper\')">Upper</button>'
@@ -19678,7 +19744,7 @@ function renderReview(){
         if(plan.shortfall>0)planLine+=' \u2014 <span style="color:var(--orange)">about '+plan.shortfall+' set'+pl(plan.shortfall)+' short even at the per-session max</span>';
       }
     }
-    return '<div class="muscle-bar-wrap"><div class="muscle-bar-label"><span style="font-weight:600">'+m+'</span>'
+    return '<div class="muscle-bar-wrap"><div class="muscle-bar-label" role="button" style="cursor:pointer" onclick="openMuscleDetail(\''+m+'\')"><span style="font-weight:600">'+m+' \u203a</span>'
       +'<span style="display:flex;align-items:center;gap:6px"><span class="text3 small">'+ms[m]+' sets / '+windowLabel+'</span>'+chip+'</span></div>'
       +landmarkGaugeHtml(m,ms[m],lm,target)
       +(needsReason?'<div class="small text2" style="margin-top:5px;line-height:1.4">'+rec.action+'</div>':'')
