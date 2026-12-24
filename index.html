@@ -877,7 +877,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-23.8</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-24.1</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -10320,12 +10320,19 @@ function openSetKeypad(inp){
   const setNo=row.cells[0]&&row.cells[0].textContent.trim();
   document.getElementById('kp-label').textContent=(name?name.textContent.replace(/\s*›\s*$/,'')+' · ':'')+(setNo?'set '+setNo+' · ':'')+field;
   document.body.classList.add('kp-open');
+  if(!modalStack.includes('set-keypad')){modalStack.push('set-keypad');if(skipNextPopstate>0)pendingHistoryPush.push('set-keypad');else history.pushState({forgeModal:'set-keypad'},'');}
   document.body.style.setProperty('--kp-h',document.getElementById('set-keypad').offsetHeight+'px');
   setTimeout(()=>{if(kpInput===inp)inp.scrollIntoView({block:'center',behavior:'smooth'});},60);
 }
 function closeSetKeypad(){
   if(kpInput){kpInput.classList.remove('kp-active');kpInput.blur();}
   kpInput=null;document.body.classList.remove('kp-open');
+  const i=typeof modalStack!=='undefined'?modalStack.lastIndexOf('set-keypad'):-1;
+  if(i!==-1){
+    modalStack.splice(i,1);
+    const q=pendingHistoryPush.lastIndexOf('set-keypad');
+    if(q!==-1)pendingHistoryPush.splice(q,1);else{skipNextPopstate++;history.back();}
+  }
 }
 function kpWrite(v){
   kpBuf=v;kpInput.value=v.replace(/\.$/,'');
@@ -10398,13 +10405,14 @@ function openMuscleDetail(m){
     byEx.get(ex.exId).sessions.push({date:w.date,ex});
   }));
   const cutoff=Date.now()-28*864e5;
+  const anyRecent=[...byEx.values()].some(e=>e.sessions.some(x=>new Date(x.date).getTime()>=cutoff)); // else show each exercise's last time
   const setText=(t,ex)=>{
     const w=parseFloat(t.weight)||0,reps=t.repsL!=null&&t.repsL!==''?t.repsL+'/'+t.repsR:(t.reps||repsMetricOf(t));
     const eff=t.rpe!=null&&t.rpe!==''?' <span class="text3">'+(ex.useRIR?'RIR ':'RPE ')+t.rpe+'</span>':'';
     return(w?w+'kg \u00d7 '+reps:reps+' reps')+(t.type&&t.type!=='normal'?' <span class="text3">'+escHtml(String(t.type))+'</span>':'')+eff;
   };
   const card=e=>{
-    const recent=e.sessions.filter(x=>new Date(x.date).getTime()>=cutoff);if(!recent.length)return'';
+    const recent=anyRecent?e.sessions.filter(x=>new Date(x.date).getTime()>=cutoff):e.sessions.slice(0,1);if(!recent.length)return'';
     let trend='';
     if(e.sessions[1]){
       const a=best(e.sessions[0].ex),b=best(e.sessions[1].ex);
@@ -10417,12 +10425,13 @@ function openMuscleDetail(m){
       +'</div>';
   };
   const all=[...byEx.values()],list=all.filter(e=>e.direct).map(card).join('')+all.filter(e=>!e.direct).map(card).join('');
-  const done=Math.round((getMuscleGroupVolumesForReview()[m]||0)*10)/10,aim=Math.round(getAutoRoutineMuscleTargetNow(m)*10)/10,short=muscleDetailShort(m);
+  const done=Math.round((getMuscleGroupVolumesForReview()[m]||0)*10)/10,tracked=!!(state.volumeLandmarks&&state.volumeLandmarks[m]),aim=tracked?Math.round(getAutoRoutineMuscleTargetNow(m)*10)/10:0,short=tracked?muscleDetailShort(m):0;
   document.getElementById('muscle-detail-title').textContent=m;
   document.getElementById('muscle-detail-body').innerHTML=
-    '<div class="small text2" style="margin-bottom:10px">'+done+' of '+aim+' sets'+(state.reviewWindowMode==='calendar'?' this week':' in the last 7 days')+(last?' \u00b7 last trained '+ago(last):'')+'</div>'
+    '<div class="small text2" style="margin-bottom:10px">'+done+(tracked?' of '+aim:'')+' sets'+(state.reviewWindowMode==='calendar'?' this week':' in the last 7 days')+(last?' \u00b7 last trained '+ago(last):'')+'</div>'
     +(short?'<button class="btn btn-primary btn-full" style="margin-bottom:12px" onclick="trainOneMuscle(\''+m+'\')">Train '+m+' ('+short+' set'+(short===1?'':'s')+' short)</button>':'')
-    +(list||'<div class="small text3">Nothing logged for '+m+' in the last 4 weeks.</div>');
+    +(list&&!anyRecent?'<div class="small text3" style="margin-bottom:8px">Nothing in the last 4 weeks. This is the last time you did each exercise.</div>':'')
+    +(list||'<div class="small text3">Nothing logged for '+m+' yet.</div>');
   openModal('modal-muscle-detail');
 }
 function trainOneMuscle(m){
@@ -19824,9 +19833,9 @@ function renderReview(){
     +(!ww.length?'<div class="small text2" style="text-align:center;padding:14px 0">Complete workouts to see your breakdown</div>':'')
     +(Object.keys(getReviewShortfall()).length?'<button class="btn btn-primary btn-full" style="margin-bottom:14px" onclick="trainReviewShortfall()">Train what\u2019s left</button>':'')
     +barsHtml
-    +(neverTrained.length&&ww.length?'<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)"><div class="small text3" style="margin-bottom:5px">NOT TRAINED YET</div>'+neverTrained.map(m=>'<span class="muscle-tag">'+m+'</span>').join('')+'</div>':'')
-    +(outsideCadence.length&&ww.length?'<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)"><div class="small text3" style="margin-bottom:5px">NOT TRAINED '+(state.reviewWindowMode==='calendar'?'THIS WEEK':'IN THE LAST 7 DAYS')+'</div>'+outsideCadence.map(m=>{const d=getDaysSinceLastTrained(m);return '<span class="muscle-tag">'+m+(d!=null?' · '+d+'d ago':'')+'</span>';}).join('')+'</div>':'')
-    +(restingMuscles.length&&ww.length?'<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)"><div class="small text3" style="margin-bottom:5px">🩹 RESTING — EXERCISES MARKED INJURED</div>'+restingMuscles.map(m=>'<span class="muscle-tag">'+m+'</span>').join('')+'</div>':'')
+    +(neverTrained.length&&ww.length?'<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)"><div class="small text3" style="margin-bottom:5px">NOT TRAINED YET</div>'+neverTrained.map(m=>'<span class="muscle-tag" role="button" style="cursor:pointer;padding:8px 12px" onclick="openMuscleDetail(\''+m+'\')">'+m+' \u203a</span>').join('')+'</div>':'')
+    +(outsideCadence.length&&ww.length?'<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)"><div class="small text3" style="margin-bottom:5px">NOT TRAINED '+(state.reviewWindowMode==='calendar'?'THIS WEEK':'IN THE LAST 7 DAYS')+'</div>'+outsideCadence.map(m=>{const d=getDaysSinceLastTrained(m);return '<span class="muscle-tag" role="button" style="cursor:pointer;padding:8px 12px" onclick="openMuscleDetail(\''+m+'\')">'+m+(d!=null?' · '+d+'d ago':'')+' \u203a</span>';}).join('')+'</div>':'')
+    +(restingMuscles.length&&ww.length?'<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)"><div class="small text3" style="margin-bottom:5px">🩹 RESTING — EXERCISES MARKED INJURED</div>'+restingMuscles.map(m=>'<span class="muscle-tag" role="button" style="cursor:pointer;padding:8px 12px" onclick="openMuscleDetail(\''+m+'\')">'+m+' \u203a</span>').join('')+'</div>':'')
     +'</div>'
     +'<div class="section-label">Personal Records</div>'
     +'<div class="review-card" style="margin:0 16px 10px"><div id="review-prs-body"></div></div>'
@@ -20046,7 +20055,8 @@ function exportBackup(){
   const data=JSON.stringify(Object.assign({},state,{exportMeta:{appBuild:FORGE_BUILD,exportedAt:new Date().toISOString(),sessions:(state.history||[]).length,routines:(state.routines||[]).length}}),null,2);
   const a=document.createElement('a');
   a.href='data:application/json;charset=utf-8,'+encodeURIComponent(data);
-  a.download='forge-backup-'+new Date().toISOString().split('T')[0]+'.json';
+  const build=(document.getElementById('build-stamp').textContent.match(/FORGE build ([\d.\-]+)/)||[])[1];
+  a.download='forge-backup-'+new Date().toISOString().split('T')[0]+(build?'-build-'+build:'')+'.json';
   a.click();
   localStorage.setItem('forge_last_export',new Date().toISOString());
   renderBackupWarning();
@@ -20837,6 +20847,7 @@ window.addEventListener('popstate',()=>{
     const top=modalStack[modalStack.length-1],guard=modalCloseGuardFor(top);
     if(guard&&!guard()){history.pushState({forgeModal:top},'');return;} // back gesture on unsaved work: the modal stays, the guard asks
     const id=modalStack.pop();
+    if(id==='set-keypad'){closeSetKeypad();return;} // already off the stack, so this only tidies up
     const el=document.getElementById(id);
     if(el)el.classList.remove('open');
   }
