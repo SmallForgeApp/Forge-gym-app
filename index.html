@@ -193,10 +193,11 @@ select option{background:var(--bg3);}textarea{resize:none;min-height:70px;}
 .set-input{width:40px;background:var(--bg3);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:13px;font-weight:600;font-family:'DM Mono',monospace;padding:5px 1px;text-align:center;outline:none;transition:border-color 0.15s;}
 .set-input:focus{border-color:rgba(var(--accent-rgb),0.53);}.set-input.pr-input{border-color:rgba(var(--accent-rgb),0.4);color:var(--accent);}
 .rpe-input{width:30px;background:var(--bg3);border:1px solid var(--border);border-radius:6px;font-size:12px;font-weight:600;font-family:'DM Mono',monospace;padding:5px 1px;text-align:center;outline:none;}
-.complete-btn{width:24px;height:24px;border-radius:7px;border:2px solid var(--border);background:transparent;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all 0.15s;color:transparent;font-size:12px;flex-shrink:0;}
+.complete-btn::after{content:'';position:absolute;inset:-7px -10px;}
+.complete-btn{position:relative;width:30px;height:30px;border-radius:8px;border:2px solid var(--border);background:transparent;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all 0.15s;color:transparent;font-size:12px;flex-shrink:0;}
 .complete-btn.done{background:var(--green);border-color:var(--green);color:#fff;}
 .exercise-actions{padding:7px 16px 11px;display:flex;gap:6px;flex-wrap:wrap;}
-.add-set-pill{display:flex;border-radius:999px;overflow:hidden;border:1px solid var(--border);height:32px;flex:1 1 auto;min-width:200px;}
+.add-set-pill{display:flex;border-radius:999px;overflow:hidden;border:1px solid var(--border);height:32px;flex:1 1 0;min-width:0;}
 .add-set-pill-half{flex:1;border:none;font-size:11px;font-weight:700;padding:0 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .add-set-pill-routine{background:var(--accent)1f;color:var(--accent);}
 .add-set-pill-routine:active{background:var(--accent)3d;}
@@ -207,6 +208,8 @@ select option{background:var(--bg3);}textarea{resize:none;min-height:70px;}
 .timer-bar{bottom:var(--wa-h,56px);}
 #timer-progress{position:absolute;left:0;top:-3px;height:7px;border-radius:0 4px 4px 0;transition:width 1s linear;pointer-events:none;}
 .ex-more{display:none;gap:4px;}
+.ico{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-3px;flex-shrink:0;}
+.ico.lead{margin-right:6px;}
 .more-open .ex-more{display:flex;}
 .timer-bar:not(.visible){visibility:hidden;pointer-events:none;}
 body:where(:has(.timer-bar.visible)) #exercises-container{padding-bottom:90px;}
@@ -531,13 +534,13 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
     </div>
     <div class="home-sec" id="home-sec-pinned" data-home-key="pinned"><div id="home-pinned-routines"></div></div>
     <div class="home-sec" id="home-sec-startEmpty" data-home-key="startEmpty" style="padding:6px 16px;">
-      <button class="btn btn-ghost btn-full" onclick="startEmptyWorkout()" style="border-style:dashed;font-size:13px;border-radius:var(--radius);">⚡ Start Empty Workout</button>
+      <button class="btn btn-ghost btn-full" onclick="startEmptyWorkout()" style="border-style:dashed;font-size:13px;border-radius:var(--radius);"><svg class="ico lead" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg>Start Empty Workout</button>
     </div>
     <div class="home-sec" id="home-sec-autoRoutine" data-home-key="autoRoutine" style="padding:6px 16px;">
-      <button class="btn btn-primary btn-full" onclick="openAutoRoutineFromHome()" style="font-size:13px;border-radius:var(--radius);">🎯 Auto Routine</button>
+      <div id="today-card"></div>
     </div>
     <div class="home-sec" id="home-sec-physio" data-home-key="physio" style="padding:6px 16px;">
-      <button class="btn btn-ghost btn-full" onclick="openPhysioScreen()" style="font-size:13px;border-radius:var(--radius);">🧘 Physio &amp; Stretching</button>
+      <button class="btn btn-ghost btn-full" onclick="openPhysioScreen()" style="font-size:13px;border-radius:var(--radius);"><svg class="ico lead" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2"/><path d="M4 9l8 2 8-2M12 11v4l-4 6M12 15l4 6"/></svg>Physio &amp; Stretching</button>
     </div>
     <div class="home-sec" id="home-sec-consistency" data-home-key="consistency">
       <div class="sec-hdr"><span class="sec-hdr-title">Consistency</span>
@@ -621,8 +624,8 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       <button class="btn btn-ghost btn-full" onclick="openExtendAutoSessionModal()">➕ Extend Session</button>
     </div>
     <div id="wa-more" style="display:none;gap:7px;margin-top:7px">
-      <button class="btn btn-orange flex-1" onclick="toggleWorkoutMore(false);openSupersetModal()">🔗 Super</button>
-      <button class="btn btn-ghost flex-1" onclick="toggleWorkoutMore(false);pauseWorkout()">⏸️ Pause</button>
+      <button class="btn btn-orange flex-1" onclick="toggleWorkoutMore(false);openSupersetModal()"><svg class="ico lead" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/></svg>Super</button>
+      <button class="btn btn-ghost flex-1" onclick="toggleWorkoutMore(false);pauseWorkout()"><svg class="ico lead" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg>Pause</button>
       <button class="btn btn-danger flex-1" onclick="toggleWorkoutMore(false);cancelWorkout()">Discard</button>
     </div>
   </div>
@@ -884,7 +887,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-24.3</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-24.4</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -1152,7 +1155,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
     <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 16px 0">
       <div class="modal-title" style="padding:0">Auto Routine</div>
       <div style="display:flex;gap:6px">
-        <button class="btn btn-ghost btn-sm" onclick="openAutoRoutinePriorityModal()">📊 Priority</button>
+        <button class="btn btn-ghost btn-sm" onclick="openAutoRoutinePriorityModal()"><svg class="ico lead" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V4M4 20h16M8 16v-4M13 16V8M18 16v-7"/></svg>Priority</button>
         <button class="btn btn-ghost btn-sm" onclick="openAutoRoutinePoolModal()">Edit Pool</button>
       </div>
     </div>
@@ -6085,6 +6088,7 @@ function applyHomeConsistencyTab(){
   if(bs){bs.classList.toggle('active',tab==='sessions');bs.setAttribute('aria-pressed',String(tab==='sessions'));}
 }
 function renderHomeScreen(){
+  setTimeout(renderTodayCard,0); // after the script has finished: Auto Routine's constants are declared further down than the boot render
   try{renderBackupWarning();}catch(e){console.error('backup warning failed:',e);}
   applyHomeLayout();
   try{renderPinnedRoutines();}catch(e){console.error('pinned routines render failed:',e);}
@@ -10482,6 +10486,52 @@ if(window.ResizeObserver)new ResizeObserver(()=>{
 function toggleWorkoutMore(open){
   const row=document.getElementById('wa-more'),show=open!==undefined?open:row.style.display==='none';
   row.style.display=show?'flex':'none';document.getElementById('wa-more-btn').setAttribute('aria-expanded',String(show));
+}
+// 2026-12-24: the finish screen leads with what went well, compared with history (this workout isn't saved yet).
+function ICO(n){const P={"target": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><circle cx=\"12\" cy=\"12\" r=\"4\"/>", "pin": "<path d=\"M9 4h6l-1 6 3 3H7l3-3zM12 13v7\"/>", "swap": "<path d=\"M4 8h14l-4-4M20 16H6l4 4\"/>", "edit": "<path d=\"M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3\"/>", "timer": "<circle cx=\"12\" cy=\"13\" r=\"8\"/><path d=\"M12 9v4l3 2M10 2h4\"/>", "bolt": "<path d=\"M13 3L5 14h6l-1 7 8-11h-6z\"/>", "stretch": "<circle cx=\"12\" cy=\"5\" r=\"2\"/><path d=\"M4 9l8 2 8-2M12 11v4l-4 6M12 15l4 6\"/>", "link": "<path d=\"M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1\"/>", "pause": "<path d=\"M9 5v14M15 5v14\"/>", "chart": "<path d=\"M4 20V4M4 20h16M8 16v-4M13 16V8M18 16v-7\"/>"};return'<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">'+P[n]+'</svg>';}
+function getFinishHighlightsHtml(){
+  const top=sets=>sets.filter(t=>t.done&&t.type!=='warmup').reduce((b,t)=>{const w=parseFloat(t.weight)||0,r=repsMetricOf(t)||0,v=w?calcORM(w,r):r;return!b||v>b.v?{v,w,r}:b;},null);
+  const lines=[];
+  activeWorkout.exercises.forEach(ex=>{
+    const d=getExercise(ex.exId),now=d&&top(ex.sets||[]);if(!now)return;
+    const past=(state.history||[]).slice().sort((a,b)=>new Date(b.date)-new Date(a.date))
+      .flatMap(w=>(w.exercises||[]).filter(e=>e&&e.exId===ex.exId).map(e=>top(e.sets||[]))).filter(Boolean);
+    if(!past.length)return;
+    const last=past[0],txt=x=>x.w?x.w+'kg \u00d7 '+x.r:x.r+' reps';
+    if(now.v>Math.max(...past.map(x=>x.v)))lines.push('\uD83C\uDFC6 <b>New best</b> \u00b7 '+escHtml(d.name)+' '+txt(now));
+    else if(now.v>last.v)lines.push('\u25b2 <b>Up on last time</b> \u00b7 '+escHtml(d.name)+' '+txt(last)+' \u2192 '+txt(now));
+  });
+  const before={},since=Date.now()-7*864e5;
+  const add=(into,ex)=>{const d=ex&&getExercise(ex.exId);if(!d)return;const c=getExerciseVolumeCredit(ex);if(!c)return;
+    into[d.muscle]=(into[d.muscle]||0)+c;
+    (d.secondary||'').split(',').map(x=>x.trim()).filter(x=>x&&x!==d.muscle).forEach(x=>into[x]=(into[x]||0)+c*getSecondaryMuscleFraction(d,x));};
+  (state.history||[]).filter(w=>new Date(w.date).getTime()>=since).forEach(w=>(w.exercises||[]).forEach(e=>add(before,e)));
+  const after=Object.assign({},before);activeWorkout.exercises.forEach(e=>add(after,e));
+  const hit=Object.keys(state.volumeLandmarks||{}).filter(m=>{const aim=getAutoRoutineMuscleTargetNow(m);return(before[m]||0)<aim&&(after[m]||0)>=aim;});
+  if(hit.length)lines.push('\uD83C\uDFAF <b>Aim reached</b> \u00b7 '+hit.join(', '));
+  if(!lines.length)return'';
+  return'<div style="background:rgba(34,197,94,0.12);border:1px solid var(--green);border-radius:12px;padding:10px 12px;margin-bottom:12px">'
+    +lines.map(l=>'<div class="small" style="padding:3px 0;line-height:1.45">'+l+'</div>').join('')+'</div>';
+}
+// What Auto Routine would build now. Built on a throwaway copy of state with saving switched off, so looking at Home never changes anything.
+function peekAutoRoutine(){
+  const real=state,realSave=save;
+  try{
+    state=JSON.parse(JSON.stringify(real));save=()=>{};
+    const picks=buildAutoSession(null,null,null);
+    if(!picks||!picks.length)return null;
+    const by={};picks.forEach(p=>{const d=getExercise(p.exId),m=p.muscle||(d&&d.muscle),n=Array.isArray(p.sets)?p.sets.length:p.sets;by[m]=(by[m]||0)+(n||0);});
+    return{by,mins:Math.round(estimatePicksSeconds(picks)/60)};
+  }finally{state=real;save=realSave;}
+}
+function renderTodayCard(){
+  const el=document.getElementById('today-card');if(!el)return;
+  let t=null;try{t=peekAutoRoutine();}catch(e){console.error('today card failed:',e);}
+  const chips=t?Object.keys(t.by).map(m=>'<span class="muscle-tag">'+m+' '+t.by[m]+'</span>').join(' '):'';
+  el.innerHTML='<div style="background:var(--bg2);border:1px solid var(--border);border-radius:16px;padding:12px 14px">'
+    +'<div style="display:flex;justify-content:space-between;margin-bottom:8px"><b>Today</b><span class="small text2">'+(t?'about '+t.mins+' min':'')+'</span></div>'
+    +'<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">'+(chips||'<span class="small text2">Nothing is due right now.</span>')+'</div>'
+    +'<button class="btn btn-primary btn-full" onclick="'+(t?'openAutoRoutineFromHome();confirmAutoSession()':'openAutoRoutineFromHome()')+'">'+ICO('target').replace('class="ico"','class="ico lead"')+(t?'See the plan':'Auto Routine')+'</button></div>';
 }
 function checkForWorkoutDraft(){
   const draft=getSavedDraft();
@@ -14937,8 +14987,8 @@ function buildExerciseCard(exIdx){
     +'<div style="display:flex;gap:4px">'
     +'<button class="btn btn-ghost btn-sm" onclick="toggleExerciseFinished('+exIdx+')" title="Mark this exercise finished" style="font-weight:700;'+(ex.finished||((ex.sets||[]).length&&(ex.sets||[]).every(x=>x&&x.done))?'color:var(--green);border-color:var(--green);background:rgba(34,197,94,0.15)':'')+'">\u2713</button>'
     +'<span class="ex-more">'
-    +'<button class="btn btn-ghost btn-sm" onclick="openNoteModal(\''+ex.exId+'\')">📌</button>'
-    +'<button class="btn btn-ghost btn-sm" onclick="openSwitchExerciseModal('+exIdx+')" title="Switch Exercise">🔁</button>'
+    +'<button class="btn btn-ghost btn-sm" onclick="openNoteModal(\''+ex.exId+'\')" aria-label="Note">'+ICO('pin')+'</button>'
+    +'<button class="btn btn-ghost btn-sm" onclick="openSwitchExerciseModal('+exIdx+')" title="Switch Exercise">'+ICO('swap')+'</button>'
     +'<button class="btn btn-danger btn-sm" onclick="removeExercise('+exIdx+')">✕</button></span>'
     +'<button class="btn btn-ghost btn-sm" aria-label="More for this exercise" onclick="this.parentNode.classList.toggle(\'more-open\')">⋯</button></div></div>'
     +((ex.switchedFrom&&!(ex.sets||[]).some(x=>x&&x.done))?'<div class="small" style="padding:0 16px 8px;color:var(--text2)">\u21A9 Switched from '+escHtml(ex.switchedFrom.name)+' \u00B7 <span style="color:var(--accent);font-weight:700;cursor:pointer" onclick="undoExerciseSwitch('+exIdx+')">Undo</span></div>':'')
@@ -14959,8 +15009,8 @@ function buildExerciseCard(exIdx){
     +'<button class="add-set-pill-half add-set-pill-routine" onclick="addSet('+exIdx+',true)" title="Carries forward — future workouts from this routine will start with this set too">＋ Routine Set</button>'
     +'<button class="add-set-pill-half add-set-pill-workout" onclick="addSet('+exIdx+',false)" title="This workout only — won\'t be seeded into future workouts from this routine">＋ This Workout Only</button>'
     +'</div>'
-    +'<button class="btn btn-accent2 btn-sm" onclick="openTimerModal()">⏱</button>'
-    +'<button class="btn btn-ghost btn-sm" onclick="openEditExerciseModal('+exIdx+')">✏️</button>'
+    +'<button class="btn btn-accent2 btn-sm" onclick="openTimerModal()" aria-label="Rest timer">'+ICO('timer')+'</button>'
+    +'<button class="btn btn-ghost btn-sm" onclick="openEditExerciseModal('+exIdx+')" aria-label="Edit exercise">'+ICO('edit')+'</button>'
     +'</div>'
     +'<div class="pef-summary" id="pef-summary-'+exIdx+'" style="display:'+(ex.feedback&&!pefPanelOpenIdxs.has(exIdx)?'flex':'none')+'"></div>'
     +'<div class="pef-panel" id="pef-panel-'+exIdx+'" style="display:'+(pefPanelOpenIdxs.has(exIdx)?'block':'none')+'">'
@@ -17407,8 +17457,9 @@ function reallyFinishWorkout(){
   // to rotation), without restructuring this function's ordering just for a summary-screen number.
   const routineIdxForEst=activeWorkout.sourceRoutineId?state.routines.findIndex(rt=>rt.id===activeWorkout.sourceRoutineId):-1;
   const futureEst=estimateRoutineTime(activeWorkout.exercises.map(e=>e.exId),activeWorkout.sourceRoutineId,routineIdxForEst>=0?getPredictedSetCounts(routineIdxForEst):null);
-  document.getElementById('finish-summary').innerHTML=
-    '<div class="summary-stat"><span>Duration</span><span class="summary-val">'+m+':'+String(s).padStart(2,'0')+'</span></div>'
+  let highlights='';try{highlights=getFinishHighlightsHtml();}catch(e){console.error('finish highlights failed:',e);}
+  document.getElementById('finish-summary').innerHTML=highlights
+    +'<div class="summary-stat"><span>Duration</span><span class="summary-val">'+m+':'+String(s).padStart(2,'0')+'</span></div>'
     +'<div class="summary-stat"><span>Total Volume</span><span class="summary-val">'+vol.toFixed(0)+' kg</span></div>'
     +'<div class="summary-stat"><span>Sets</span><span class="summary-val">'+sets+'</span></div>'
     +'<div class="summary-stat"><span>Exercises</span><span class="summary-val">'+activeWorkout.exercises.length+'</span></div>'
