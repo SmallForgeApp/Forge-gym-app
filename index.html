@@ -218,6 +218,8 @@ body.kp-open #exercises-container{padding-bottom:calc(var(--kp-h,240px) + 90px);
 .kp-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;}
 .kp-grid button{height:44px;border:1px solid var(--border);border-radius:10px;background:var(--bg3);color:var(--text);font-size:18px;font-weight:700;font-family:inherit;touch-action:manipulation;}
 .kp-grid button.kp-go{background:var(--accent);border-color:var(--accent);color:#111;font-size:15px;}
+#undo-toast{bottom:calc(var(--wa-h,66px) + 12px)!important;z-index:160!important;}
+body.kp-open #undo-toast{bottom:calc(var(--kp-h,240px) + 50px)!important;}
 .set-input.kp-active,.rpe-input.kp-active{outline:2px solid var(--accent);}
 /* readonly + no selection: Android opened its own keyboard and copy/paste bar over the keypad (user's screenshot) */
 #exercises-container :is(.set-input,.rpe-input)[readonly]{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;}
@@ -877,7 +879,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-24.1</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-24.2</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -10309,7 +10311,35 @@ window.addEventListener('pagehide',flushWorkoutDraft);
 // 2026-12-23 (user: "the keyboard gets in the way a lot"): a slim keypad for the workout's kg / reps boxes. The boxes have inputmode="none", so the phone keyboard stays down.
 let kpInput=null,kpBuf='',kpFresh=true;
 function kpIsEffort(inp){return inp.classList.contains('rpe-input');}
+// 2026-12-24: a changed weight carries down to the later unticked sets that still showed the old one. Applied when the box is left, not per key
+// (typing 55 passes through 5). Boxes are updated in place: redrawing here would destroy the box "Next" is moving to.
+let kpStart='';
+function carryWeightDown(){
+  if(!kpInput||!kpInput.dataset.dec||!activeWorkout)return;
+  const from=parseFloat(kpStart),to=parseFloat(kpInput.value);
+  if(isNaN(from)||isNaN(to)||from===to)return;
+  const m=/^set-row-(\d+)-(\d+)$/.exec((kpInput.closest('tr')||{}).id||'');if(!m)return;
+  const exIdx=+m[1],ex=activeWorkout.exercises[exIdx],changed=[];
+  ex.sets.forEach((set,i)=>{
+    if(i<=+m[2]||set.done||parseFloat(set.weight)!==from)return;
+    const box=document.querySelector('#set-row-'+exIdx+'-'+i+' .set-input[data-dec]');if(!box)return;
+    changed.push({set,weight:set.weight,autoWeight:set.autoWeight,zeroWeight:set.zeroWeight});
+    box.value=String(to);updateSet(exIdx,i,'weight',String(to),box);
+  });
+  if(!changed.length)return;
+  flushWorkoutDraft();
+  const workout=activeWorkout;
+  showUndoToast(to+'kg copied to '+changed.length+' more set'+(changed.length===1?'':'s'),()=>{
+    if(activeWorkout!==workout)return;
+    closeSetKeypad();
+    changed.forEach(c=>{c.set.weight=c.weight;c.set.autoWeight=c.autoWeight;c.set.zeroWeight=c.zeroWeight;});
+    const at=workout.exercises.indexOf(ex);if(at!==-1)renderSets(at);
+    updateWorkoutStats();flushWorkoutDraft();
+  });
+}
 function openSetKeypad(inp){
+  if(kpInput&&kpInput!==inp)carryWeightDown();
+  if(kpInput!==inp)kpStart=inp.value;
   if(kpInput)kpInput.classList.remove('kp-active');
   kpInput=inp;kpBuf=inp.value;kpFresh=true;inp.classList.add('kp-active');
   const card=inp.closest('.exercise-card'),row=inp.closest('tr');
@@ -10325,6 +10355,8 @@ function openSetKeypad(inp){
   setTimeout(()=>{if(kpInput===inp)inp.scrollIntoView({block:'center',behavior:'smooth'});},60);
 }
 function closeSetKeypad(){
+  try{carryWeightDown();}catch(e){console.error('carry weight failed:',e);}
+  kpStart=kpInput?kpInput.value:'';
   if(kpInput){kpInput.classList.remove('kp-active');kpInput.blur();}
   kpInput=null;document.body.classList.remove('kp-open');
   const i=typeof modalStack!=='undefined'?modalStack.lastIndexOf('set-keypad'):-1;
@@ -10370,12 +10402,12 @@ document.getElementById('set-keypad').addEventListener('click',e=>{const b=e.tar
 document.getElementById('exercises-container').addEventListener('contextmenu',e=>{if(e.target.matches('.set-input,.rpe-input'))e.preventDefault();});
 document.addEventListener('focusin',e=>{
   if(e.target.matches&&e.target.matches('#exercises-container :is(.set-input,.rpe-input)[inputmode="none"]'))openSetKeypad(e.target);
-  else if(kpInput)closeSetKeypad();
+  else if(kpInput&&e.target.matches&&e.target.matches('input,textarea,select'))closeSetKeypad(); // not buttons: closing on their focus moved them mid-tap
 });
 // judged by where the finger went DOWN: opening the keypad shifts the page, so the click itself can land elsewhere
 let kpDownTarget=null;
 document.addEventListener('pointerdown',e=>{kpDownTarget=e.target;},true);
-document.addEventListener('click',e=>{const t=kpDownTarget||e.target;kpDownTarget=null;if(kpInput&&!t.closest('#set-keypad,#exercises-container :is(.set-input,.rpe-input)'))closeSetKeypad();},true);
+document.addEventListener('click',e=>{const t=kpDownTarget||e.target;kpDownTarget=null;if(kpInput&&!t.closest('#set-keypad,#undo-toast,#exercises-container :is(.set-input,.rpe-input)'))closeSetKeypad();},true);
 // 3. one-line header once the workout is scrolled
 (()=>{
   const box=document.getElementById('exercises-container'),head=document.querySelector('#screen-workout .workout-header');
