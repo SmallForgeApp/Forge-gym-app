@@ -208,6 +208,7 @@ select option{background:var(--bg3);}textarea{resize:none;min-height:70px;}
 .timer-bar{bottom:var(--wa-h,56px);}
 #timer-progress{position:absolute;left:0;top:-3px;height:7px;border-radius:0 4px 4px 0;transition:width 1s linear;pointer-events:none;}
 .ex-more{display:none;gap:4px;}
+#exercises-container::after{content:'';display:block;flex-shrink:0;height:55vh;}
 .setup-strip{display:grid;grid-template-columns:repeat(3,64px);margin:3px 0 2px;cursor:pointer;font-size:12px;color:var(--text2);white-space:nowrap;}
 .setup-slot span{color:var(--text3);margin-right:4px;}
 .setup-slot b{font-weight:600;color:var(--text2);}
@@ -891,7 +892,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-24.8</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-24.9</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -10547,6 +10548,35 @@ function renderTodayCard(){
     +'<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">'+(chips||'<span class="small text2">Nothing is due right now.</span>')+'</div>'
     +'<button class="btn btn-primary btn-full" onclick="'+(t?'openAutoRoutineFromHome();confirmAutoSession()':'openAutoRoutineFromHome()')+'">'+ICO('target').replace('class="ico"','class="ico lead"')+(t?'See the plan':'Auto Routine')+'</button></div>';
 }
+// 2026-12-24 (user: after ticking, "snap into the correct place" for the next superset exercise or "How did that feel?"). One place decides where the
+// screen goes; the latest request wins, and it waits for redraws and the rest timer first.
+let snapTimer=null;
+function snapWorkout(getTarget){
+  clearTimeout(snapTimer);
+  snapTimer=setTimeout(()=>{
+    const box=document.getElementById('exercises-container'),t=activeWorkout&&getTarget();
+    if(!box||!t||!t.card||kpInput)return;
+    const view=box.getBoundingClientRect(),timer=document.getElementById('timer-bar');
+    let bottom=view.bottom;
+    if(timer.classList.contains('visible'))bottom=Math.min(bottom,window.innerHeight-(parseFloat(getComputedStyle(timer).bottom)||0)-timer.offsetHeight);
+    const room=bottom-view.top,at=el=>el.getBoundingClientRect();
+    let y=at(t.card).top-view.top-8; // the exercise's name at the top
+    if(t.focus){
+      const below=at(t.focus).bottom-view.top+8;
+      if(below-y>room)y=Math.min(below-room,at(t.focus).top-view.top-8); // too tall: keep what needs filling in on screen
+    }
+    box.scrollBy({top:y,behavior:'smooth'});
+  },350);
+}
+const cardOf=exIdx=>{const el=document.getElementById('pef-panel-'+exIdx);return el&&el.closest('.exercise-card');};
+function snapToSet(exIdx,setIdx){snapWorkout(()=>({card:cardOf(exIdx),focus:document.getElementById('set-row-'+exIdx+'-'+setIdx)}));}
+function snapToFeedback(exIdx){snapWorkout(()=>({card:cardOf(exIdx),focus:document.getElementById('pef-panel-'+exIdx)}));}
+function snapToNextExercise(from){
+  if(!activeWorkout)return;
+  const open=e=>!e.finished&&e.sets.some(x=>!x.done),list=activeWorkout.exercises;
+  let i=list.findIndex((e,n)=>n>from&&open(e));if(i<0)i=list.findIndex(open);
+  if(i>=0)snapToSet(i,list[i].sets.findIndex(x=>!x.done));
+}
 function checkForWorkoutDraft(){
   const draft=getSavedDraft();
   if(!draft)return;
@@ -11279,7 +11309,7 @@ function openExerciseFeedback(exIdx){
   const panel=document.getElementById('pef-panel-'+exIdx);
   const summary=document.getElementById('pef-summary-'+exIdx);
   if(summary)summary.style.display='none';
-  if(panel){renderPEFPanel(exIdx);panel.style.display='block';}
+  if(panel){renderPEFPanel(exIdx);panel.style.display='block';snapToFeedback(exIdx);}
 }
 function setPEFScore(exIdx,field,value){
   if(!pefDraft[exIdx])pefDraft[exIdx]={pump:null,challenge:null,jointPain:null};
@@ -11319,11 +11349,8 @@ function savePEFeedback(exIdx){
   if(pendingSupersetJump&&pendingSupersetJump.exIdx===exIdx){
     const{nextGroupIdx,nextSetIdx}=pendingSupersetJump;
     pendingSupersetJump=null;
-    setTimeout(()=>{
-      const nextRow=document.getElementById('set-row-'+nextGroupIdx+'-'+nextSetIdx);
-      if(nextRow){nextRow.scrollIntoView({behavior:'smooth',block:'center'});}
-    },300);
-  }
+    snapToSet(nextGroupIdx,nextSetIdx);
+  }else snapToNextExercise(exIdx);
 }
 function updatePEFSummary(exIdx){
   const ex=activeWorkout&&activeWorkout.exercises[exIdx];
@@ -15275,10 +15302,7 @@ function finishSetSlot(exIdx,setIdx,opts){
       if(aboutToShowFeedback){
         pendingSupersetJump={exIdx,nextGroupIdx,nextSetIdx};
       }else{
-        setTimeout(()=>{
-          const nextRow=document.getElementById('set-row-'+nextGroupIdx+'-'+nextSetIdx);
-          if(nextRow){nextRow.scrollIntoView({behavior:'smooth',block:'center'});}
-        },300);
+        snapToSet(nextGroupIdx,nextSetIdx);
       }
     }
   }
@@ -15314,6 +15338,7 @@ function finishSetSlot(exIdx,setIdx,opts){
     else if(startBetween){startRestTimer(0,'Between exercises',{stopwatch:true});set.restKind='between';}
   }
   checkExerciseFeedbackTrigger(exIdx);
+  if(ex.supersetGroup==null&&ex.sets.every(x=>x.done)&&!pefPanelOpenIdxs.has(exIdx))snapToNextExercise(exIdx);
   try{reconcileRampExtraSets();}catch(e){console.error('reconcileRampExtraSets failed, skipping:',e);}
 }
 // SESSION-OVERLAP FIX (2026-08-15): ramp-due extra sets are baked into set counts once, at the
@@ -15578,7 +15603,7 @@ function toggleExerciseFinished(exIdx){
   if(askFeedback){
     openExerciseFeedback(exIdx);
     const pn=document.getElementById('pef-panel-'+exIdx);
-    if(pn)setTimeout(()=>pn.scrollIntoView({behavior:'smooth',block:'center'}),60);
+    if(pn)snapToFeedback(exIdx);
   }
 }
 function addSet(exIdx,toRoutine=true){
