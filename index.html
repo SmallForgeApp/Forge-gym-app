@@ -208,10 +208,9 @@ select option{background:var(--bg3);}textarea{resize:none;min-height:70px;}
 .timer-bar{bottom:var(--wa-h,56px);}
 #timer-progress{position:absolute;left:0;top:-3px;height:7px;border-radius:0 4px 4px 0;transition:width 1s linear;pointer-events:none;}
 .ex-more{display:none;gap:4px;}
-.setup-strip{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:10px 16px 0;cursor:pointer;}
-.setup-slot{display:flex;align-items:baseline;justify-content:center;gap:7px;background:var(--bg3);border:1px solid var(--border);border-radius:10px;padding:5px 4px;}
-.setup-slot span{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--text3);}
-.setup-slot b{font-size:19px;font-family:inherit;color:var(--text);}
+.setup-strip{display:grid;grid-template-columns:repeat(3,64px);margin:3px 0 2px;cursor:pointer;font-size:12px;color:var(--text2);white-space:nowrap;}
+.setup-slot span{color:var(--text3);margin-right:4px;}
+.setup-slot b{font-weight:600;color:var(--text2);}
 #workout-actions-bar:not(.more) #extend-auto-session-row{display:none!important;} /* Extend Session lives under ⋯ too */
 .ico{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-3px;flex-shrink:0;}
 .ico.lead{margin-right:6px;}
@@ -892,7 +891,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-24.7</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-24.8</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -14997,8 +14996,8 @@ function buildExerciseCard(exIdx){
   const isBW=exData.bw==='bw';
   const effortHdr=ex.useRIR?'RIR':'RPE';
   const isUni=!!exData.uni;
-  wrap.innerHTML=setupStripHtml(exData,exIdx)+'<div class="exercise-header">'
-    +'<div><div class="exercise-name" style="cursor:pointer;color:var(--accent)" onclick="openProgressModal(\''+ex.exId+'\')">'+escHtml(setupTitle(exData.name))+' ›</div><div class="exercise-meta">'+escHtml(metaParts.join(' · '))+'</div>'+setupChipHtml(ex,exData)+'</div>'
+  wrap.innerHTML='<div class="exercise-header">'
+    +'<div><div class="exercise-name" style="cursor:pointer;color:var(--accent)" onclick="openProgressModal(\''+ex.exId+'\')">'+escHtml(setupTitle(exData.name))+' ›</div>'+setupStripHtml(exData,exIdx)+'<div class="exercise-meta">'+escHtml(metaParts.join(' · '))+'</div>'+setupChipHtml(ex,exData)+'</div>'
     +'<div style="display:flex;gap:4px">'
     +'<button class="btn btn-ghost btn-sm" onclick="toggleExerciseFinished('+exIdx+')" title="Mark this exercise finished" style="font-weight:700;'+(ex.finished||((ex.sets||[]).length&&(ex.sets||[]).every(x=>x&&x.done))?'color:var(--green);border-color:var(--green);background:rgba(34,197,94,0.15)':'')+'">\u2713</button>'
     +'<span class="ex-more">'
@@ -16321,7 +16320,7 @@ function removeFromPoolSwipe(exId){
   toggleAutoRoutinePoolExercise(exId);renderPickerStep();
   showUndoToast('Removed “'+ex.name+'” from the Auto pool',()=>{restoreStateFromSnapshot(snap);renderPickerStep();},{duration:6000});
 }
-// 2026-12-24 (user: "I often have to look for where it is"): machine setup sits in the same place on every card, always Cable, then Back, then Seat.
+// 2026-12-24 (user: "I often have to look for where it is"; then: quieter, under the name): machine setup is one small line under the name, always Cable, then Back, then Seat.
 // Display only: exercise names are unchanged, the setup is just not repeated in the card's title.
 function getSetupValues(exData){
   const s=exData.settings||{},n=String(exData.name||''),from=re=>(n.match(re)||[])[1]||'';
