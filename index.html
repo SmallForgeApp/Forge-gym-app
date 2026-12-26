@@ -908,7 +908,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-26.3</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-26.4</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -1425,7 +1425,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       <div id="finish-save-options"></div>
     </div>
     <div class="modal-actions">
-      <button class="btn btn-ghost flex-1" onclick="closeModal('modal-finish')">Edit More</button>
+      <button class="btn btn-ghost flex-1" onclick="closeModal('modal-finish')">Add more sets</button>
       <button class="btn btn-primary flex-1" onclick="confirmFinishWorkout()">Save ✓</button>
     </div>
   </div>
@@ -11384,12 +11384,26 @@ function cancelFinishRatings(){
   [...pefPanelOpenIdxs].forEach(i=>{pefPanelOpenIdxs.delete(i);const p=document.getElementById('pef-panel-'+i);if(p)p.style.display='none';updatePEFSummary(i);});
   syncPefSheet();
 }
+// 2026-12-26: ticking the last set ends the session: the finish screen opens by itself (nothing is saved until Save).
+let autoEndTimer=null;
+const allSetsDone=()=>!!activeWorkout&&activeWorkout.exercises.length>0&&activeWorkout.exercises.some(e=>e.sets.some(x=>x.done))
+  &&activeWorkout.exercises.every(e=>e.finished||e.sets.every(x=>x.done&&(!x.myoBursts||x.myoBursts.every(b=>b.done))));
+function maybeAutoFinish(skipped){
+  clearTimeout(autoEndTimer);
+  const workout=activeWorkout;
+  autoEndTimer=setTimeout(()=>{
+    if(activeWorkout!==workout||!allSetsDone()||pefFinish||pefPanelOpenIdxs.size||document.querySelector('.modal-overlay.open'))return;
+    closeSetKeypad();stopTimer();
+    workout.skippedNow=skipped;finishWorkout();delete workout.skippedNow;
+  },600);
+}
 function laterPEF(exIdx){
   pefPanelOpenIdxs.delete(exIdx);
   const panel=document.getElementById('pef-panel-'+exIdx);if(panel)panel.style.display='none';
   updatePEFSummary(exIdx);
   syncPefSheet();
   if(pefFinish){nextFinishRating();return;}
+  maybeAutoFinish(exIdx);
   if(pendingSupersetJump&&pendingSupersetJump.exIdx===exIdx){const j=pendingSupersetJump;pendingSupersetJump=null;snapToSet(j.nextGroupIdx,j.nextSetIdx);}
   else snapToNextExercise(exIdx);
 }
@@ -11429,6 +11443,7 @@ function savePEFeedback(exIdx){
   updatePEFSummary(exIdx);
   scheduleSaveActiveWorkoutDraft();
   if(pefFinish){pendingSupersetJump=null;nextFinishRating();return;}
+  maybeAutoFinish();
   // Deferred superset jump (2026-08-17 fix) — see finishSetSlot's aboutToShowFeedback check.
   // Survey's been answered now, so it's safe to carry the screen to the next superset exercise.
   if(pendingSupersetJump&&pendingSupersetJump.exIdx===exIdx){
@@ -15534,6 +15549,7 @@ function toggleSetDone(exIdx,setIdx){
     }
   }
   set.done=!set.done;
+  if(set.done)maybeAutoFinish();
   if(set.done)set.doneAt=Date.now();else{delete set.doneAt;delete set.restTarget;delete set.restKind;} // 2026-12-20: every completed set is time-stamped (feeds the CSV timings)
   if(navigator.vibrate)navigator.vibrate(set.done?35:8);
   // 2026-08-15 fix: unticking a set makes the exercise no longer "finished" — if its feedback
@@ -17557,7 +17573,7 @@ function getSoreMusclesNeedingImpactCheck(){
 let sorenessImpactDraft={};
 function finishWorkout(){
   if(!activeWorkout.ratingsOffered){
-    const queue=activeWorkout.exercises.map((e,i)=>!e.feedback&&e.sets.some(x=>x.done)?i:-1).filter(i=>i>=0);
+    const queue=activeWorkout.exercises.map((e,i)=>!e.feedback&&i!==activeWorkout.skippedNow&&e.sets.some(x=>x.done)?i:-1).filter(i=>i>=0);
     if(queue.length){cancelFinishRatings();pefFinish={workout:activeWorkout,queue};nextFinishRating();return;}
   }
   const sore=getSoreMusclesNeedingImpactCheck();
