@@ -231,7 +231,9 @@ body.kp-open #exercises-container{padding-bottom:calc(var(--kp-h,240px) + 90px);
 .kp-grid button.kp-go{background:var(--accent);border-color:var(--accent);color:#111;font-size:15px;}
 #undo-toast{bottom:calc(var(--wa-h,66px) + 12px)!important;z-index:160!important;}
 body.kp-open #undo-toast{bottom:calc(var(--kp-h,240px) + 50px)!important;}
-.set-input.kp-active,.rpe-input.kp-active{outline:2px solid var(--accent);}
+.set-input.kp-active,.rpe-input.kp-active{outline:3px solid var(--accent);background:var(--bg);}
+#exercises-container tr.cur-row>td{background:color-mix(in srgb,var(--accent) 20%,transparent);}
+#exercises-container tr.cur-row>td:first-child{box-shadow:inset 4px 0 0 var(--accent);}
 /* readonly + no selection: Android opened its own keyboard and copy/paste bar over the keypad (user's screenshot) */
 #exercises-container :is(.set-input,.rpe-input)[readonly]{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;}
 body.kp-open .timer-bar{padding:4px 14px;}
@@ -892,7 +894,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-24.9</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-26.1</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -10356,7 +10358,23 @@ function carryWeightDown(){
     updateWorkoutStats();flushWorkoutDraft();
   });
 }
-function openSetKeypad(inp){
+// 2026-12-26: one "current set" is always highlighted; it is remembered as the set object so it survives redraws.
+let curSet=null;
+function markCurrentSet(){
+  document.querySelectorAll('#exercises-container tr.cur-row').forEach(r=>r.classList.remove('cur-row'));
+  if(!activeWorkout)return;
+  const list=activeWorkout.exercises;
+  let e=list.findIndex(x=>x.sets.includes(curSet)&&!curSet.done),i=e<0?-1:list[e].sets.indexOf(curSet);
+  if(e<0){e=list.findIndex(x=>!x.finished&&x.sets.some(y=>!y.done));if(e<0)return;i=list[e].sets.findIndex(y=>!y.done);}
+  const row=document.getElementById('set-row-'+e+'-'+i);if(row)row.classList.add('cur-row');
+}
+function openCurrentSet(row){
+  const m=/^set-row-(\d+)-(\d+)$/.exec(row.id);if(!m||document.querySelector('.modal-overlay.open'))return;
+  const set=activeWorkout.exercises[+m[1]].sets[+m[2]];if(!set||set.done||!row.offsetParent)return;
+  const box=row.querySelector('.set-input');if(box){box.focus({preventScroll:true});openSetKeypad(box,true);}
+}
+const kpRowBoxes=inp=>[...inp.closest('tr').querySelectorAll('.set-input,.rpe-input')];
+function openSetKeypad(inp,noScroll){
   if(kpInput&&kpInput!==inp)carryWeightDown();
   if(kpInput!==inp)kpStart=inp.value;
   if(kpInput)kpInput.classList.remove('kp-active');
@@ -10371,7 +10389,11 @@ function openSetKeypad(inp){
   document.body.classList.add('kp-open');
   if(!modalStack.includes('set-keypad')){modalStack.push('set-keypad');if(skipNextPopstate>0)pendingHistoryPush.push('set-keypad');else history.pushState({forgeModal:'set-keypad'},'');}
   document.body.style.setProperty('--kp-h',document.getElementById('set-keypad').offsetHeight+'px');
-  setTimeout(()=>{if(kpInput===inp)inp.scrollIntoView({block:'center',behavior:'smooth'});},60);
+  const m=/^set-row-(\d+)-(\d+)$/.exec(row.id||'');if(m)curSet=activeWorkout.exercises[+m[1]].sets[+m[2]];
+  markCurrentSet();
+  const boxes=kpRowBoxes(inp);
+  document.querySelector('#set-keypad [data-k="next"]').textContent=boxes.indexOf(inp)===boxes.length-1?'Next set':'Next';
+  if(!noScroll)setTimeout(()=>{if(kpInput===inp)inp.scrollIntoView({block:'center',behavior:'smooth'});},60);
 }
 function closeSetKeypad(){
   try{carryWeightDown();}catch(e){console.error('carry weight failed:',e);}
@@ -10402,8 +10424,9 @@ function kpPress(k){
     kpWrite(String(Math.min(kpIsEffort(kpInput)?10:9999,Math.max(0,Math.round((base+(k==='plus'?1:-1)*kpStep())*100)/100))));kpFresh=true;return;
   }
   if(k==='next'){
-    const all=[...document.querySelectorAll('#exercises-container :is(.set-input,.rpe-input)')];
-    const n=all[all.indexOf(kpInput)+1];if(n)n.focus();else closeSetKeypad();return;
+    const boxes=kpRowBoxes(kpInput),n=boxes[boxes.indexOf(kpInput)+1];
+    if(n){n.focus();return;}
+    if(kpInput.closest('tr').querySelector('.complete-btn'))k='tick';else{closeSetKeypad();return;}
   }
   if(k==='tick'){
     const btn=kpInput.closest('tr').querySelector('.complete-btn');closeSetKeypad();
@@ -10426,7 +10449,7 @@ document.addEventListener('focusin',e=>{
 // judged by where the finger went DOWN: opening the keypad shifts the page, so the click itself can land elsewhere
 let kpDownTarget=null;
 document.addEventListener('pointerdown',e=>{kpDownTarget=e.target;},true);
-document.addEventListener('click',e=>{const t=kpDownTarget||e.target;kpDownTarget=null;if(kpInput&&!t.closest('#set-keypad,#undo-toast,#exercises-container :is(.set-input,.rpe-input)'))closeSetKeypad();},true);
+document.addEventListener('click',e=>{const t=kpDownTarget||e.target;kpDownTarget=null;if(kpInput&&!t.closest('#set-keypad,#timer-bar,#undo-toast,#exercises-container :is(.set-input,.rpe-input)'))closeSetKeypad();},true);
 // 3. one-line header once the workout is scrolled
 (()=>{
   const box=document.getElementById('exercises-container'),head=document.querySelector('#screen-workout .workout-header');
@@ -10555,9 +10578,12 @@ function snapWorkout(getTarget){
   clearTimeout(snapTimer);
   snapTimer=setTimeout(()=>{
     const box=document.getElementById('exercises-container'),t=activeWorkout&&getTarget();
-    if(!box||!t||!t.card||kpInput)return;
+    if(!box||!t||!t.card)return;
+    if(t.open&&t.focus)openCurrentSet(t.focus);
+    else if(kpInput)return;
     const view=box.getBoundingClientRect(),timer=document.getElementById('timer-bar');
     let bottom=view.bottom;
+    if(kpInput)bottom=Math.min(bottom,window.innerHeight-document.getElementById('set-keypad').offsetHeight);
     if(timer.classList.contains('visible'))bottom=Math.min(bottom,window.innerHeight-(parseFloat(getComputedStyle(timer).bottom)||0)-timer.offsetHeight);
     const room=bottom-view.top,at=el=>el.getBoundingClientRect();
     let y=at(t.card).top-view.top-8; // the exercise's name at the top
@@ -10569,7 +10595,7 @@ function snapWorkout(getTarget){
   },350);
 }
 const cardOf=exIdx=>{const el=document.getElementById('pef-panel-'+exIdx);return el&&el.closest('.exercise-card');};
-function snapToSet(exIdx,setIdx){snapWorkout(()=>({card:cardOf(exIdx),focus:document.getElementById('set-row-'+exIdx+'-'+setIdx)}));}
+function snapToSet(exIdx,setIdx){snapWorkout(()=>({card:cardOf(exIdx),focus:document.getElementById('set-row-'+exIdx+'-'+setIdx),open:true}));}
 function snapToFeedback(exIdx){snapWorkout(()=>({card:cardOf(exIdx),focus:document.getElementById('pef-panel-'+exIdx)}));}
 function snapToNextExercise(from){
   if(!activeWorkout)return;
@@ -10719,6 +10745,7 @@ function renderActiveWorkout(){
   updateWorkoutStats();updateWorkoutEstimate();initWorkoutReorder();scheduleSaveActiveWorkoutDraft();
   const extendRow=document.getElementById('extend-auto-session-row');
   if(extendRow)extendRow.style.display=isActiveAutoRoutineSession()?'':'none';
+  queueMicrotask(markCurrentSet);
 }
 
 function getSessionsForExercise(exId,limit,routineId){
@@ -15158,6 +15185,7 @@ function renderSets(exIdx){
     }
   });
   updateExerciseTip(exIdx);
+  queueMicrotask(markCurrentSet);
 }
 // Refreshes the top-of-card tip in place (see suggestNextLoad) without rebuilding the whole
 // exercise card — called every time the sets table redraws so the tip walks forward with the
@@ -15338,7 +15366,10 @@ function finishSetSlot(exIdx,setIdx,opts){
     else if(startBetween){startRestTimer(0,'Between exercises',{stopwatch:true});set.restKind='between';}
   }
   checkExerciseFeedbackTrigger(exIdx);
-  if(ex.supersetGroup==null&&ex.sets.every(x=>x.done)&&!pefPanelOpenIdxs.has(exIdx))snapToNextExercise(exIdx);
+  if(ex.supersetGroup==null){
+    const nx=ex.sets.findIndex((x,n)=>n>setIdx&&!x.done),open=nx>=0?nx:ex.sets.findIndex(x=>!x.done);
+    if(open>=0)snapToSet(exIdx,open);else if(!pefPanelOpenIdxs.has(exIdx))snapToNextExercise(exIdx);
+  }
   try{reconcileRampExtraSets();}catch(e){console.error('reconcileRampExtraSets failed, skipping:',e);}
 }
 // SESSION-OVERLAP FIX (2026-08-15): ramp-due extra sets are baked into set counts once, at the
@@ -15486,6 +15517,7 @@ function toggleSetDone(exIdx,setIdx){
       const nextSet=ex.sets[setIdx+1];
       if(nextSet&&nextSet.type==='dropset'&&!nextSet.done){
         startRestTimer(MYO_DROPSET_CHAIN_TIMER_SECS,'Drop set — next drop');
+        snapToSet(exIdx,setIdx+1);
         return;
       }
       finishSetSlot(exIdx,setIdx,{chainComplete:true});
