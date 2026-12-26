@@ -279,14 +279,17 @@ body.kp-open .timer-bar>div:first-child *{font-size:15px!important;margin:0!impo
 .pef-panel{margin:2px 16px 12px;padding:12px;background:var(--bg2);border:1px solid var(--accent2);border-radius:var(--radius);}
 .pef-later,.pef-back{display:none;}
 /* 2026-12-26: one-tap effort, last time's numbers, one-line rest timer, PR banner clear of the sets */
-#kp-last{font-size:13px;color:var(--accent2);padding:0 12px 6px;}
-#kp-last:empty,#kp-effort{display:none;}
+#kp-effort{display:none;}
+#exercises-container .set-input.est-reps{border:1px dashed var(--accent2);color:var(--accent2);}
 body.kp-effort #set-keypad .kp-grid{display:none;}
 body.kp-effort #kp-effort{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:0 8px 8px;}
 #kp-effort button{height:48px;border-radius:10px;border:1px solid var(--border);background:var(--bg3);color:var(--text);font-size:20px;font-weight:700;}
 #kp-effort button.wide{grid-column:1/-1;background:var(--accent);color:#0a0a0f;font-size:16px;}
 body.kp-open .timer-bar>#timer-progress+div,body.pef-open .timer-bar>#timer-progress+div{display:flex;align-items:baseline;gap:10px;}
 body.kp-open .timer-bar>#timer-progress+div *,body.pef-open .timer-bar>#timer-progress+div *{font-size:16px!important;margin:0!important;line-height:1.2!important;}
+#timer-bar button{white-space:nowrap;}
+body.kp-open #timer-bar,body.pef-open #timer-bar{gap:8px;padding-left:10px;padding-right:10px;}
+body.kp-open #timer-bar .timer-label,body.pef-open #timer-bar .timer-label{display:none;}
 body .pr-toast{top:calc(4px + env(safe-area-inset-top,0px));font-size:15px;padding:5px 16px;white-space:nowrap;}
 .pef-sheet.pef-finishing .pef-back{display:block;background:none;border:none;color:var(--text2);font-size:13px;padding:4px 8px;}
 .pef-summary.pef-unrated{border:1px solid #ff8c00;background:rgba(255,140,0,0.14);color:var(--text);font-weight:700;}
@@ -665,7 +668,6 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
 <!-- TIMER BAR -->
 <div id="set-keypad" aria-label="Number keypad">
   <div class="kp-top"><span id="kp-label"></span><button type="button" onclick="closeSetKeypad()">Close ⌄</button></div>
-  <div id="kp-last"></div>
   <div id="kp-effort"></div>
   <div class="kp-grid">
     <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button><button data-k="plus">+</button>
@@ -680,6 +682,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
   <button class="btn btn-ghost btn-sm" onclick="addTimer(-30)">-30s</button>
   <button class="btn btn-ghost btn-sm" onclick="addTimer(30)">+30s</button>
   <button class="btn btn-ghost btn-sm" onclick="stopTimer()">Skip</button>
+  <button class="btn btn-ghost btn-sm" onclick="editLastSet()" aria-label="Edit last set">✎ Last</button>
 </div>
 
 <!-- HISTORY -->
@@ -920,7 +923,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-26.5</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-26.12</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -10306,7 +10309,8 @@ function releaseWakeLock(){
 }
 function reallyBeginWorkout(name,exercises,srcId,origIds){
   pefPanelOpenIdxs.clear();pefDraft={}; // open/unanswered feedback panels belong to the workout they were opened in — a new one never inherits them
-  activeWorkout={name,startTime:Date.now(),exercises,sourceRoutineId:srcId||null,originalExerciseIds:origIds||[],notes:''};
+  activeWorkout={name,startTime:Date.now(),exercises,sourceRoutineId:srcId||null,originalExerciseIds:origIds||[],notes:'',blank:!exercises.length};
+  openFirstSet();
   document.getElementById('active-workout-name').value=name;
   document.getElementById('workout-notes').value='';
   renderActiveWorkout();
@@ -10370,7 +10374,7 @@ function carryWeightDown(){
   ex.sets.forEach((set,i)=>{
     if(i<=+m[2]||set.done||parseFloat(set.weight)!==from)return;
     const box=document.querySelector('#set-row-'+exIdx+'-'+i+' .set-input[data-dec]');if(!box)return;
-    changed.push({set,weight:set.weight,autoWeight:set.autoWeight,zeroWeight:set.zeroWeight});
+    changed.push({set,before:{...set}});
     box.value=String(to);updateSet(exIdx,i,'weight',String(to),box);
   });
   if(!changed.length)return;
@@ -10379,7 +10383,7 @@ function carryWeightDown(){
   showUndoToast(to+'kg copied to '+changed.length+' more set'+(changed.length===1?'':'s'),()=>{
     if(activeWorkout!==workout)return;
     closeSetKeypad();
-    changed.forEach(c=>{c.set.weight=c.weight;c.set.autoWeight=c.autoWeight;c.set.zeroWeight=c.zeroWeight;});
+    changed.forEach(c=>{Object.keys(c.set).forEach(k=>{if(!(k in c.before))delete c.set[k];});Object.assign(c.set,c.before);});
     const at=workout.exercises.indexOf(ex);if(at!==-1)renderSets(at);
     updateWorkoutStats();flushWorkoutDraft();
   });
@@ -10413,9 +10417,9 @@ function openSetKeypad(inp,noScroll){
   const field=eff?(card&&[...card.querySelectorAll('th')].some(h=>h.textContent.trim()==='RIR')?'RIR':'RPE'):inp.dataset.dec?'kg':reps.length>1?(reps.indexOf(inp)===0?'left reps':'right reps'):'reps';
   const setNo=row.cells[0]&&row.cells[0].textContent.trim();
   document.getElementById('kp-label').textContent=(name?name.textContent.replace(/\s*›\s*$/,'')+' · ':'')+(setNo?'set '+setNo+' · ':'')+field;
+  if(inp.classList.contains('est-reps'))document.getElementById('kp-label').textContent+=repFactor(activeWorkout.exercises[+inp.closest('tr').id.split('-')[2]].exId)?' · from your sets':' · formula';
   document.body.classList.add('kp-open');
   const at=/^set-row-(\d+)-(\d+)$/.exec(row.id||'');
-  document.getElementById('kp-last').textContent=at?lastTimeText(activeWorkout.exercises[+at[1]].exId,+at[2]):'';
   document.body.classList.toggle('kp-effort',eff);
   if(eff)document.getElementById('kp-effort').innerHTML=(field==='RIR'?[0,1,2,3,4,5]:[5,6,7,8,9,10]).map(v=>'<button type="button" onclick="pickEffort('+v+')">'+v+'</button>').join('')+'<button type="button" class="wide" onclick="kpPress(\'tick\')">\u2713 Set</button>';
   if(!modalStack.includes('set-keypad')){modalStack.push('set-keypad');if(skipNextPopstate>0)pendingHistoryPush.push('set-keypad');else history.pushState({forgeModal:'set-keypad'},'');}
@@ -10428,15 +10432,6 @@ function openSetKeypad(inp,noScroll){
 }
 // Effort is one tap: picking a value records it and ticks the set.
 function pickEffort(v){if(!kpInput)return;kpWrite(String(v));kpPress('tick');}
-function lastTimeText(exId,i){
-  for(let n=(state.history||[]).length-1;n>=0;n--){
-    const f=((state.history[n]||{}).exercises||[]).find(e=>e&&e.exId===exId);if(!f)continue;
-    const done=(f.sets||[]).filter(x=>x&&x.done);if(!done.length)continue;
-    const x=done[Math.min(i,done.length-1)];
-    return 'Last time: '+(x.weight?x.weight+' kg × ':'')+(x.reps||'–')+(x.rpe!=null&&x.rpe!==''?' · '+(f.useRIR?'RIR ':'RPE ')+x.rpe:'');
-  }
-  return '';
-}
 function closeSetKeypad(){
   document.body.classList.remove('kp-effort');
   queueMicrotask(syncPefSheet);
@@ -10474,7 +10469,9 @@ function kpPress(k){
   }
   if(k==='tick'){
     const btn=kpInput.closest('tr').querySelector('.complete-btn');closeSetKeypad();
-    if(btn&&!btn.classList.contains('done'))btn.click();return;
+    if(btn&&!btn.classList.contains('done'))btn.click();
+    else if(btn){const r=document.querySelector('#exercises-container tr.cur-row'),m=r&&/^set-row-(\d+)-(\d+)$/.exec(r.id);if(m)snapToSet(+m[1],+m[2]);}
+    return;
   }
   let v=kpFresh?'':kpBuf;
   if(k==='del')v=kpFresh?'':v.slice(0,-1);
@@ -10674,6 +10671,7 @@ function getSavedDraft(){
 // Actually restores a saved draft into the live workout screen. Shared by the boot popup and the
 // Home banner's Resume button so both go through identical, already-hardened logic.
 function resumeSavedDraft(draft){
+  queueMicrotask(openFirstSet);
   pefPanelOpenIdxs.clear();pefDraft={}; // open/unanswered feedback panels belong to the workout they were opened in — a new one never inherits them
   try{
     activeWorkout=draft.activeWorkout;
@@ -11420,7 +11418,7 @@ function maybeAutoFinish(skipped){
   clearTimeout(autoEndTimer);
   const workout=activeWorkout;
   autoEndTimer=setTimeout(()=>{
-    if(activeWorkout!==workout||!allSetsDone()||pefFinish||pefPanelOpenIdxs.size||document.querySelector('.modal-overlay.open'))return;
+    if(activeWorkout!==workout||workout.blank||!allSetsDone()||pefFinish||pefPanelOpenIdxs.size||document.querySelector('.modal-overlay.open'))return;
     closeSetKeypad();stopTimer();
     workout.skippedNow=skipped;finishWorkout();delete workout.skippedNow;
   },600);
@@ -15261,12 +15259,13 @@ function renderSets(exIdx){
       :('<td><input class="set-input'+(isPR?' pr-input':'')+'" type="number" inputmode="none" readonly value="'+(set.reps||'')+'" placeholder="'+(phReps||'—')+'" onchange="updateSet('+exIdx+','+setIdx+',\'reps\',this.value,this)" style="'+(isBW?'width:44px':'')+'"/></td>');
     tr.innerHTML='<td><span class="set-num">'+displayNum+'</span></td>'
       +'<td><button class="btn btn-sm set-type-btn '+t.badgeClass+'" onclick="openSetTypeModal('+exIdx+','+setIdx+')">'+t.label+'</button></td>'
-      +'<td><div class="prev-cell">'+escHtml(prevTxt)+'</div></td>'
+      +'<td><div class="prev-cell">'+escHtml(prevTxt+(ps&&ps.done&&ps.rpe!=null?'\n'+(ps.useRIR?'RIR ':'RPE ')+ps.rpe:''))+'</div></td>'
       +weightCellHtml
       +repsCellHtml
       +'<td><input class="rpe-input" type="number" inputmode="none" readonly value="'+(set.rpe!=null?set.rpe:'')+'" placeholder="'+(set.prevRpe!=null?set.prevRpe:'—')+'" min="0" max="10" oninput="updateRPE('+exIdx+','+setIdx+',this)" style="color:'+rpeColor+'"/></td>'
       +'<td><button class="complete-btn'+(set.done?' done':'')+'" onclick="toggleSetDone('+exIdx+','+setIdx+')">✓</button></td>'
       +'<td>'+(trend?TREND_ICONS[trend]:'')+'</td>';
+    if(set.estReps&&!set.done)tr.querySelectorAll('.set-input:not([data-dec])').forEach(b=>b.classList.add('est-reps'));
     tbody.appendChild(tr);
     tr.ontouchstart=(e)=>setSwipeStart(e,tr,exIdx,setIdx);
     tr.ontouchmove=(e)=>setSwipeMove(e);
@@ -15378,6 +15377,66 @@ function removeSetAt(exIdx,setIdx){
   });
 }
 
+// 2026-12-26: a different weight re-estimates the reps (Epley), starting from the app's own suggestion for this set and last time's effort.
+// Reps the person typed are left alone.
+let lastDoneSet=null;
+function editLastSet(){
+  if(!activeWorkout)return;
+  const list=activeWorkout.exercises,e=list.findIndex(x=>x.sets.includes(lastDoneSet)&&lastDoneSet.done);if(e<0)return;
+  const row=document.getElementById('set-row-'+e+'-'+list[e].sets.indexOf(lastDoneSet));
+  const box=row&&row.querySelector('.set-input:not([data-dec])');if(!box)return;
+  box.focus({preventScroll:true});openSetKeypad(box);
+}
+// How fast reps fall as weight rises, learned from this exercise: pairs of sessions (same set number, within 6 weeks, different weight,
+// effort logged, no untouched estimates). Epley assumes 30. Too little or implausible data keeps 30.
+function repFactor(exId){
+  const logs=[],ks=[];
+  for(const w of state.history||[]){const f=(w.exercises||[]).find(x=>x.exId===exId);if(f)logs.push({t:new Date(w.date).getTime(),f});if(logs.length>=12)break;}
+  const pt=(l,i)=>{const x=(l.f.sets||[])[i];if(!x||!x.done||x.estReps||(x.type&&x.type!=='normal')||x.rpe==null||x.rpe===''||!(x.weight>0))return null;
+    const r=x.repsL||x.reps;return r>0?{w:x.weight,r:r+(l.f.useRIR?x.rpe:10-x.rpe)}:null;};
+  for(let a=0;a<logs.length;a++)for(let b=a+1;b<logs.length;b++){
+    if(Math.abs(logs[a].t-logs[b].t)>42*864e5)continue;
+    for(let i=0;i<6;i++){const p=pt(logs[a],i),q=pt(logs[b],i);if(p&&q&&p.w!==q.w)ks.push((q.w*q.r-p.w*p.r)/(p.w-q.w));}
+  }
+  if(ks.length<4)return null;
+  ks.sort((x,y)=>x-y);const m=(ks[(ks.length-1)>>1]+ks[ks.length>>1])/2;
+  return m>=15&&m<=60?m:null;
+}
+// A workout opens with the keypad already on the set in hand. Waits for any check-in pop-up, or for a blank workout's first exercise.
+let firstOpenTimer=null;
+function openFirstSet(){
+  clearInterval(firstOpenTimer);
+  firstOpenTimer=setInterval(()=>{
+    if(!activeWorkout||kpInput){clearInterval(firstOpenTimer);return;}
+    if(document.querySelector('.modal-overlay.open,.pef-panel.pef-sheet'))return;
+    const r=document.querySelector('#exercises-container tr.cur-row'),m=r&&/^set-row-(\d+)-(\d+)$/.exec(r.id);
+    if(!m||!r.offsetParent)return;
+    clearInterval(firstOpenTimer);snapToSet(+m[1],+m[2]);
+  },500);
+}
+function estimateReps(exIdx,setIdx,inputEl){
+  const ex=activeWorkout.exercises[exIdx],set=ex.sets[setIdx],data=getExercise(ex.exId),row=inputEl&&inputEl.closest('tr');
+  if(!row||!data||set.done||(data.bw&&data.bw!=='no')||!(set.weight>0))return; // bodyweight moves too, weighted or assisted
+  const all=getLastSets(ex.exId,activeWorkout.sourceRoutineId),ps=all[setIdx]||all[all.length-1];
+  const t=getSetTarget(ex.exId,ex,setIdx,data,activeWorkout.sourceRoutineId);
+  const from=t&&t.weight>0?t:ps;if(!from||!(from.weight>0))return;
+  const rir=ps&&ps.rpe!=null?(ps.useRIR?ps.rpe:10-ps.rpe):0;
+  const k0=repFactor(ex.exId)||30;
+  const est=r=>Math.round(k0*(from.weight*(1+(r+rir)/k0)/set.weight-1)-rir);
+  const boxes=row.querySelectorAll('.set-input:not([data-dec])');
+  (data.uni?['repsL','repsR']:['reps']).forEach((k,n)=>{
+    const flag='auto'+k[0].toUpperCase()+k.slice(1),mark='est'+k;
+    if(!boxes[n]||!from[k]||(set[flag]===false&&!set[mark]))return;
+    // only trust it within 20% of the reference weight and for 3 to 25 reps; otherwise put the reps back as they were
+    const v=est(from[k]),ok=set.weight!==from.weight&&Math.abs(set.weight/from.weight-1)<=0.2&&v>=3&&v<=25; // back at the suggested weight: its own reps
+    if(ok){if(!set[mark]){set['was'+k]=set[k];set['auto'+mark]=set[flag];}set[k]=v;set[flag]=false;set[mark]=true;}
+    else if(set[mark]){set[k]=set['was'+k];set[flag]=set['auto'+mark];set[mark]=false;}
+    else return;
+    boxes[n].value=set[k]||'';boxes[n].classList.toggle('est-reps',ok);
+    set.estReps=!!(set.estreps||set.estrepsL||set.estrepsR);
+  });
+  if(data.uni)set.reps=(set.repsL||0)+(set.repsR||0);
+}
 function updateSet(exIdx,setIdx,field,value,inputEl){
   let v=parseFloat(value)||0;
   if(v<0){v=0;if(inputEl)inputEl.value=0;}
@@ -15393,6 +15452,8 @@ function updateSet(exIdx,setIdx,field,value,inputEl){
     // Keep an aggregate 'reps' in sync so PR/volume/history logic (which reads set.reps) still works for unilateral sets
     set.reps=(set.repsL||0)+(set.repsR||0);
   }
+  if(field.startsWith('reps')){set['est'+field]=false;set.estReps=!!(set.estreps||set.estrepsL||set.estrepsR);if(inputEl)inputEl.classList.remove('est-reps');}
+  if(field==='weight')estimateReps(exIdx,setIdx,inputEl);
   if(field==='rpe')renderSets(exIdx);
   updateWorkoutStats();
 }
@@ -15581,7 +15642,7 @@ function toggleSetDone(exIdx,setIdx){
     }
   }
   set.done=!set.done;
-  if(set.done)maybeAutoFinish();
+  if(set.done){maybeAutoFinish();lastDoneSet=set;}
   if(set.done)set.doneAt=Date.now();else{delete set.doneAt;delete set.restTarget;delete set.restKind;} // 2026-12-20: every completed set is time-stamped (feeds the CSV timings)
   if(navigator.vibrate)navigator.vibrate(set.done?35:8);
   // 2026-08-15 fix: unticking a set makes the exercise no longer "finished" — if its feedback
