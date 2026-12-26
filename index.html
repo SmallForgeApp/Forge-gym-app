@@ -277,6 +277,18 @@ body.kp-open .timer-bar>div:first-child *{font-size:15px!important;margin:0!impo
 .exercise-soreness-warn.severe{background:rgba(255,71,87,0.14);border:1px solid var(--red);color:var(--red);}
 .exercise-soreness-warn.info{background:rgba(71,200,255,0.14);border:1px solid #47c8ff;color:#47c8ff;}
 .pef-panel{margin:2px 16px 12px;padding:12px;background:var(--bg2);border:1px solid var(--accent2);border-radius:var(--radius);}
+.pef-later{display:none;}
+/* 2026-12-26: "How did that feel?" sits where the keypad sits */
+#exercises-container .pef-panel.pef-sheet{position:fixed;left:0;right:0;bottom:0;z-index:150;margin:0;border-width:1px 0 0;border-radius:0;padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px));max-height:70vh;overflow-y:auto;}
+.pef-sheet .pef-later{display:block;background:none;border:none;color:var(--text2);font-size:13px;padding:4px 8px;}
+.pef-sheet .pef-row{flex-direction:column;align-items:stretch!important;gap:5px!important;padding:6px 0;border:0;}
+.pef-sheet .pef-scale{width:100%;gap:6px;}
+.pef-sheet .pef-btn{flex:1;width:auto;height:44px;border-radius:10px;background:var(--bg3);font-size:16px;}
+.pef-sheet .pef-btn-text{font-size:11px;}
+body.pef-open #workout-actions-bar,body.kp-open .pef-panel.pef-sheet{display:none!important;}
+body.pef-open .timer-bar{bottom:var(--pef-h,300px);padding:4px 14px;}
+body.pef-open #exercises-container{padding-bottom:calc(var(--pef-h,300px) + 90px);}
+body.pef-open #undo-toast{bottom:calc(var(--pef-h,300px) + 50px)!important;}
 .pef-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);}
 .pef-row:last-child{border-bottom:none;}
 .pef-scale{display:flex;gap:4px;flex-shrink:0;}
@@ -894,7 +906,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-26.1</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-26.2</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -10369,12 +10381,13 @@ function markCurrentSet(){
   const row=document.getElementById('set-row-'+e+'-'+i);if(row)row.classList.add('cur-row');
 }
 function openCurrentSet(row){
-  const m=/^set-row-(\d+)-(\d+)$/.exec(row.id);if(!m||document.querySelector('.modal-overlay.open'))return;
+  const m=/^set-row-(\d+)-(\d+)$/.exec(row.id);if(!m||document.querySelector('.modal-overlay.open,.pef-panel.pef-sheet'))return;
   const set=activeWorkout.exercises[+m[1]].sets[+m[2]];if(!set||set.done||!row.offsetParent)return;
   const box=row.querySelector('.set-input');if(box){box.focus({preventScroll:true});openSetKeypad(box,true);}
 }
 const kpRowBoxes=inp=>[...inp.closest('tr').querySelectorAll('.set-input,.rpe-input')];
 function openSetKeypad(inp,noScroll){
+  queueMicrotask(syncPefSheet);
   if(kpInput&&kpInput!==inp)carryWeightDown();
   if(kpInput!==inp)kpStart=inp.value;
   if(kpInput)kpInput.classList.remove('kp-active');
@@ -10396,6 +10409,7 @@ function openSetKeypad(inp,noScroll){
   if(!noScroll)setTimeout(()=>{if(kpInput===inp)inp.scrollIntoView({block:'center',behavior:'smooth'});},60);
 }
 function closeSetKeypad(){
+  queueMicrotask(syncPefSheet);
   try{carryWeightDown();}catch(e){console.error('carry weight failed:',e);}
   kpStart=kpInput?kpInput.value:'';
   if(kpInput){kpInput.classList.remove('kp-active');kpInput.blur();}
@@ -10596,7 +10610,7 @@ function snapWorkout(getTarget){
 }
 const cardOf=exIdx=>{const el=document.getElementById('pef-panel-'+exIdx);return el&&el.closest('.exercise-card');};
 function snapToSet(exIdx,setIdx){snapWorkout(()=>({card:cardOf(exIdx),focus:document.getElementById('set-row-'+exIdx+'-'+setIdx),open:true}));}
-function snapToFeedback(exIdx){snapWorkout(()=>({card:cardOf(exIdx),focus:document.getElementById('pef-panel-'+exIdx)}));}
+function snapToFeedback(exIdx){if(kpInput)closeSetKeypad();snapWorkout(()=>({card:cardOf(exIdx)}));}
 function snapToNextExercise(from){
   if(!activeWorkout)return;
   const open=e=>!e.finished&&e.sets.some(x=>!x.done),list=activeWorkout.exercises;
@@ -10719,6 +10733,7 @@ function discardPausedWorkoutFromHome(){
   });
 }
 function renderActiveWorkout(){
+  queueMicrotask(syncPefSheet);
   const c=document.getElementById('exercises-container');c.innerHTML='<div style="height:8px"></div>';
   // Reset colour map each render
   Object.keys(ssColorMap).forEach(k=>delete ssColorMap[k]);
@@ -11317,6 +11332,7 @@ function checkExerciseFeedbackTrigger(exIdx){
 // submitted and the exercise later gets re-completed, checkExerciseFeedbackTrigger's own
 // `if(ex.feedback)return` guard is what prevents a re-prompt — unrelated to this function.
 function hideExerciseFeedbackIfIncomplete(exIdx){
+  queueMicrotask(syncPefSheet);
   if(!activeWorkout||!pefPanelOpenIdxs.has(exIdx))return;
   const ex=activeWorkout.exercises[exIdx];
   if(!ex)return;
@@ -11337,6 +11353,29 @@ function openExerciseFeedback(exIdx){
   const summary=document.getElementById('pef-summary-'+exIdx);
   if(summary)summary.style.display='none';
   if(panel){renderPEFPanel(exIdx);panel.style.display='block';snapToFeedback(exIdx);}
+}
+function syncPefSheet(){
+  let sheet=null;
+  const open=activeWorkout?[...pefPanelOpenIdxs]:[];
+  for(let n=open.length-1;n>=0&&!sheet;n--){const el=document.getElementById('pef-panel-'+open[n]);if(el&&el.style.display!=='none')sheet=el;}
+  document.querySelectorAll('.pef-panel.pef-sheet').forEach(el=>{if(el!==sheet)el.classList.remove('pef-sheet');});
+  if(sheet){
+    sheet.classList.add('pef-sheet');
+    const ex=activeWorkout.exercises[+sheet.id.slice(10)],d=ex&&getExercise(ex.exId);
+    sheet.querySelector('.pef-title').textContent='How did that feel?'+(d?' · '+d.name:'');
+  }
+  document.body.classList.toggle('pef-open',!!sheet&&!kpInput);
+  if(sheet&&!kpInput)document.body.style.setProperty('--pef-h',sheet.offsetHeight+'px');
+}
+function laterPEF(exIdx){
+  pefPanelOpenIdxs.delete(exIdx);
+  const panel=document.getElementById('pef-panel-'+exIdx);if(panel)panel.style.display='none';
+  const ex=activeWorkout.exercises[exIdx],el=document.getElementById('pef-summary-'+exIdx);
+  if(ex.feedback)updatePEFSummary(exIdx);
+  else if(el){el.innerHTML='<span>How did that feel?</span><button class="btn btn-ghost btn-sm" onclick="openExerciseFeedback('+exIdx+')">Answer</button>';el.style.display='flex';}
+  syncPefSheet();
+  if(pendingSupersetJump&&pendingSupersetJump.exIdx===exIdx){const j=pendingSupersetJump;pendingSupersetJump=null;snapToSet(j.nextGroupIdx,j.nextSetIdx);}
+  else snapToNextExercise(exIdx);
 }
 function setPEFScore(exIdx,field,value){
   if(!pefDraft[exIdx])pefDraft[exIdx]={pump:null,challenge:null,jointPain:null};
@@ -11362,8 +11401,10 @@ function renderPEFPanel(exIdx){
       +'<div class="pef-scale">'+opts.map(s=>'<button class="pef-btn'+(f.field==='jointPain'?' good0':'')+(d[f.field]===s?' active':'')+'" data-score="'+s+'" onclick="setPEFScore('+exIdx+',\''+f.field+'\','+s+')">'+s+'</button>').join('')
       +'</div></div>';
   }).join('');
+  queueMicrotask(syncPefSheet);
 }
 function savePEFeedback(exIdx){
+  queueMicrotask(syncPefSheet);
   const ex=activeWorkout.exercises[exIdx];if(!ex)return;
   ex.feedback={...(pefDraft[exIdx]||{pump:null,challenge:null,jointPain:null})};
   pefPanelOpenIdxs.delete(exIdx);
@@ -15082,7 +15123,7 @@ function buildExerciseCard(exIdx){
     +'</div>'
     +'<div class="pef-summary" id="pef-summary-'+exIdx+'" style="display:'+(ex.feedback&&!pefPanelOpenIdxs.has(exIdx)?'flex':'none')+'"></div>'
     +'<div class="pef-panel" id="pef-panel-'+exIdx+'" style="display:'+(pefPanelOpenIdxs.has(exIdx)?'block':'none')+'">'
-    +'<div class="bold" style="margin-bottom:8px;color:var(--accent2)">How did that feel?</div>'
+    +'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div class="bold pef-title" style="color:var(--accent2)">How did that feel?</div><button type="button" class="pef-later" onclick="laterPEF('+exIdx+')">Later ⌄</button></div>'
     +'<div class="pef-rows"></div>'
     +'<button class="btn btn-primary btn-full" style="margin-top:10px" onclick="savePEFeedback('+exIdx+')">Save Feedback</button>'
     +'</div>';
