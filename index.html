@@ -278,6 +278,16 @@ body.kp-open .timer-bar>div:first-child *{font-size:15px!important;margin:0!impo
 .exercise-soreness-warn.info{background:rgba(71,200,255,0.14);border:1px solid #47c8ff;color:#47c8ff;}
 .pef-panel{margin:2px 16px 12px;padding:12px;background:var(--bg2);border:1px solid var(--accent2);border-radius:var(--radius);}
 .pef-later,.pef-back{display:none;}
+/* 2026-12-26: one-tap effort, last time's numbers, one-line rest timer, PR banner clear of the sets */
+#kp-last{font-size:13px;color:var(--accent2);padding:0 12px 6px;}
+#kp-last:empty,#kp-effort{display:none;}
+body.kp-effort #set-keypad .kp-grid{display:none;}
+body.kp-effort #kp-effort{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:0 8px 8px;}
+#kp-effort button{height:48px;border-radius:10px;border:1px solid var(--border);background:var(--bg3);color:var(--text);font-size:20px;font-weight:700;}
+#kp-effort button.wide{grid-column:1/-1;background:var(--accent);color:#0a0a0f;font-size:16px;}
+body.kp-open .timer-bar>#timer-progress+div,body.pef-open .timer-bar>#timer-progress+div{display:flex;align-items:baseline;gap:10px;}
+body.kp-open .timer-bar>#timer-progress+div *,body.pef-open .timer-bar>#timer-progress+div *{font-size:16px!important;margin:0!important;line-height:1.2!important;}
+body .pr-toast{top:calc(4px + env(safe-area-inset-top,0px));font-size:15px;padding:5px 16px;white-space:nowrap;}
 .pef-sheet.pef-finishing .pef-back{display:block;background:none;border:none;color:var(--text2);font-size:13px;padding:4px 8px;}
 .pef-summary.pef-unrated{border:1px solid #ff8c00;background:rgba(255,140,0,0.14);color:var(--text);font-weight:700;}
 /* 2026-12-26: "How did that feel?" sits where the keypad sits */
@@ -655,6 +665,8 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
 <!-- TIMER BAR -->
 <div id="set-keypad" aria-label="Number keypad">
   <div class="kp-top"><span id="kp-label"></span><button type="button" onclick="closeSetKeypad()">Close ⌄</button></div>
+  <div id="kp-last"></div>
+  <div id="kp-effort"></div>
   <div class="kp-grid">
     <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button><button data-k="plus">+</button>
     <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button><button data-k="minus">−</button>
@@ -908,7 +920,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-26.4</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-26.5</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -10402,6 +10414,10 @@ function openSetKeypad(inp,noScroll){
   const setNo=row.cells[0]&&row.cells[0].textContent.trim();
   document.getElementById('kp-label').textContent=(name?name.textContent.replace(/\s*›\s*$/,'')+' · ':'')+(setNo?'set '+setNo+' · ':'')+field;
   document.body.classList.add('kp-open');
+  const at=/^set-row-(\d+)-(\d+)$/.exec(row.id||'');
+  document.getElementById('kp-last').textContent=at?lastTimeText(activeWorkout.exercises[+at[1]].exId,+at[2]):'';
+  document.body.classList.toggle('kp-effort',eff);
+  if(eff)document.getElementById('kp-effort').innerHTML=(field==='RIR'?[0,1,2,3,4,5]:[5,6,7,8,9,10]).map(v=>'<button type="button" onclick="pickEffort('+v+')">'+v+'</button>').join('')+'<button type="button" class="wide" onclick="kpPress(\'tick\')">\u2713 Set</button>';
   if(!modalStack.includes('set-keypad')){modalStack.push('set-keypad');if(skipNextPopstate>0)pendingHistoryPush.push('set-keypad');else history.pushState({forgeModal:'set-keypad'},'');}
   document.body.style.setProperty('--kp-h',document.getElementById('set-keypad').offsetHeight+'px');
   const m=/^set-row-(\d+)-(\d+)$/.exec(row.id||'');if(m)curSet=activeWorkout.exercises[+m[1]].sets[+m[2]];
@@ -10410,7 +10426,19 @@ function openSetKeypad(inp,noScroll){
   document.querySelector('#set-keypad [data-k="next"]').textContent=boxes.indexOf(inp)===boxes.length-1?'Next set':'Next';
   if(!noScroll)setTimeout(()=>{if(kpInput===inp)inp.scrollIntoView({block:'center',behavior:'smooth'});},60);
 }
+// Effort is one tap: picking a value records it and ticks the set.
+function pickEffort(v){if(!kpInput)return;kpWrite(String(v));kpPress('tick');}
+function lastTimeText(exId,i){
+  for(let n=(state.history||[]).length-1;n>=0;n--){
+    const f=((state.history[n]||{}).exercises||[]).find(e=>e&&e.exId===exId);if(!f)continue;
+    const done=(f.sets||[]).filter(x=>x&&x.done);if(!done.length)continue;
+    const x=done[Math.min(i,done.length-1)];
+    return 'Last time: '+(x.weight?x.weight+' kg × ':'')+(x.reps||'–')+(x.rpe!=null&&x.rpe!==''?' · '+(f.useRIR?'RIR ':'RPE ')+x.rpe:'');
+  }
+  return '';
+}
 function closeSetKeypad(){
+  document.body.classList.remove('kp-effort');
   queueMicrotask(syncPefSheet);
   try{carryWeightDown();}catch(e){console.error('carry weight failed:',e);}
   kpStart=kpInput?kpInput.value:'';
@@ -11411,6 +11439,10 @@ function setPEFScore(exIdx,field,value){
   if(!pefDraft[exIdx])pefDraft[exIdx]={pump:null,challenge:null,jointPain:null};
   pefDraft[exIdx][field]=value;
   renderPEFPanel(exIdx);
+  // all three answered on a first-time rating saves itself
+  const d=pefDraft[exIdx],w=activeWorkout;
+  if(!w.exercises[exIdx].feedback&&d.pump!=null&&d.challenge!=null&&d.jointPain!=null)
+    setTimeout(()=>{if(activeWorkout===w&&!w.exercises[exIdx].feedback&&pefPanelOpenIdxs.has(exIdx))savePEFeedback(exIdx);},450);
 }
 function renderPEFPanel(exIdx){
   const panel=document.getElementById('pef-panel-'+exIdx);if(!panel)return;
