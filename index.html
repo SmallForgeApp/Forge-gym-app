@@ -277,7 +277,9 @@ body.kp-open .timer-bar>div:first-child *{font-size:15px!important;margin:0!impo
 .exercise-soreness-warn.severe{background:rgba(255,71,87,0.14);border:1px solid var(--red);color:var(--red);}
 .exercise-soreness-warn.info{background:rgba(71,200,255,0.14);border:1px solid #47c8ff;color:#47c8ff;}
 .pef-panel{margin:2px 16px 12px;padding:12px;background:var(--bg2);border:1px solid var(--accent2);border-radius:var(--radius);}
-.pef-later{display:none;}
+.pef-later,.pef-back{display:none;}
+.pef-sheet.pef-finishing .pef-back{display:block;background:none;border:none;color:var(--text2);font-size:13px;padding:4px 8px;}
+.pef-summary.pef-unrated{border:1px solid #ff8c00;background:rgba(255,140,0,0.14);color:var(--text);font-weight:700;}
 /* 2026-12-26: "How did that feel?" sits where the keypad sits */
 #exercises-container .pef-panel.pef-sheet{position:fixed;left:0;right:0;bottom:0;z-index:150;margin:0;border-width:1px 0 0;border-radius:0;padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px));max-height:70vh;overflow-y:auto;}
 .pef-sheet .pef-later{display:block;background:none;border:none;color:var(--text2);font-size:13px;padding:4px 8px;}
@@ -906,7 +908,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-26.2</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-26.3</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -11361,19 +11363,33 @@ function syncPefSheet(){
   document.querySelectorAll('.pef-panel.pef-sheet').forEach(el=>{if(el!==sheet)el.classList.remove('pef-sheet');});
   if(sheet){
     sheet.classList.add('pef-sheet');
+    sheet.classList.toggle('pef-finishing',!!pefFinish);
+    sheet.querySelector('.pef-later').textContent=pefFinish?'Skip':'Later \u2304';
     const ex=activeWorkout.exercises[+sheet.id.slice(10)],d=ex&&getExercise(ex.exId);
-    sheet.querySelector('.pef-title').textContent='How did that feel?'+(d?' · '+d.name:'');
+    sheet.querySelector('.pef-title').textContent=(pefFinish?'Before you finish'+(pefFinish.queue.length?' ('+pefFinish.queue.length+' more after this)':'')+': ':'How did that feel? · ')+(d?d.name:'');
   }
   document.body.classList.toggle('pef-open',!!sheet&&!kpInput);
   if(sheet&&!kpInput)document.body.style.setProperty('--pef-h',sheet.offsetHeight+'px');
 }
+// 2026-12-26: pressing Done brings back every exercise that was never rated, one at a time.
+let pefFinish=null;
+function nextFinishRating(){
+  const f=pefFinish;if(!f||f.workout!==activeWorkout){pefFinish=null;return;}
+  const i=f.queue.shift();
+  if(i===undefined){pefFinish=null;f.workout.ratingsOffered=true;finishWorkout();delete f.workout.ratingsOffered;return;}
+  openExerciseFeedback(i);
+}
+function cancelFinishRatings(){
+  pefFinish=null;
+  [...pefPanelOpenIdxs].forEach(i=>{pefPanelOpenIdxs.delete(i);const p=document.getElementById('pef-panel-'+i);if(p)p.style.display='none';updatePEFSummary(i);});
+  syncPefSheet();
+}
 function laterPEF(exIdx){
   pefPanelOpenIdxs.delete(exIdx);
   const panel=document.getElementById('pef-panel-'+exIdx);if(panel)panel.style.display='none';
-  const ex=activeWorkout.exercises[exIdx],el=document.getElementById('pef-summary-'+exIdx);
-  if(ex.feedback)updatePEFSummary(exIdx);
-  else if(el){el.innerHTML='<span>How did that feel?</span><button class="btn btn-ghost btn-sm" onclick="openExerciseFeedback('+exIdx+')">Answer</button>';el.style.display='flex';}
+  updatePEFSummary(exIdx);
   syncPefSheet();
+  if(pefFinish){nextFinishRating();return;}
   if(pendingSupersetJump&&pendingSupersetJump.exIdx===exIdx){const j=pendingSupersetJump;pendingSupersetJump=null;snapToSet(j.nextGroupIdx,j.nextSetIdx);}
   else snapToNextExercise(exIdx);
 }
@@ -11412,6 +11428,7 @@ function savePEFeedback(exIdx){
   if(panel)panel.style.display='none';
   updatePEFSummary(exIdx);
   scheduleSaveActiveWorkoutDraft();
+  if(pefFinish){pendingSupersetJump=null;nextFinishRating();return;}
   // Deferred superset jump (2026-08-17 fix) — see finishSetSlot's aboutToShowFeedback check.
   // Survey's been answered now, so it's safe to carry the screen to the next superset exercise.
   if(pendingSupersetJump&&pendingSupersetJump.exIdx===exIdx){
@@ -11423,6 +11440,12 @@ function savePEFeedback(exIdx){
 function updatePEFSummary(exIdx){
   const ex=activeWorkout&&activeWorkout.exercises[exIdx];
   const el=document.getElementById('pef-summary-'+exIdx);if(!el)return;
+  el.classList.remove('pef-unrated');
+  if(ex&&!ex.feedback&&!pefPanelOpenIdxs.has(exIdx)&&ex.sets.length&&ex.sets.every(x=>x.done)){
+    el.classList.add('pef-unrated');
+    el.innerHTML='<span>\u26a0\ufe0f Not rated yet</span><button class="btn btn-primary btn-sm" onclick="openExerciseFeedback('+exIdx+')">Rate now</button>';
+    el.style.display='flex';return;
+  }
   if(!ex||!ex.feedback){el.style.display='none';return;}
   const f=ex.feedback;
   const workloadField=PEF_FIELDS.find(x=>x.field==='challenge');
@@ -15123,7 +15146,7 @@ function buildExerciseCard(exIdx){
     +'</div>'
     +'<div class="pef-summary" id="pef-summary-'+exIdx+'" style="display:'+(ex.feedback&&!pefPanelOpenIdxs.has(exIdx)?'flex':'none')+'"></div>'
     +'<div class="pef-panel" id="pef-panel-'+exIdx+'" style="display:'+(pefPanelOpenIdxs.has(exIdx)?'block':'none')+'">'
-    +'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div class="bold pef-title" style="color:var(--accent2)">How did that feel?</div><button type="button" class="pef-later" onclick="laterPEF('+exIdx+')">Later ⌄</button></div>'
+    +'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div class="bold pef-title" style="color:var(--accent2);flex:1">How did that feel?</div><button type="button" class="pef-back" onclick="cancelFinishRatings()">Back</button><button type="button" class="pef-later" onclick="laterPEF('+exIdx+')">Later ⌄</button></div>'
     +'<div class="pef-rows"></div>'
     +'<button class="btn btn-primary btn-full" style="margin-top:10px" onclick="savePEFeedback('+exIdx+')">Save Feedback</button>'
     +'</div>';
@@ -17533,6 +17556,10 @@ function getSoreMusclesNeedingImpactCheck(){
 }
 let sorenessImpactDraft={};
 function finishWorkout(){
+  if(!activeWorkout.ratingsOffered){
+    const queue=activeWorkout.exercises.map((e,i)=>!e.feedback&&e.sets.some(x=>x.done)?i:-1).filter(i=>i>=0);
+    if(queue.length){cancelFinishRatings();pefFinish={workout:activeWorkout,queue};nextFinishRating();return;}
+  }
   const sore=getSoreMusclesNeedingImpactCheck();
   if(sore.length&&!activeWorkout.sorenessImpactAsked){
     activeWorkout.sorenessImpactAsked=true;
