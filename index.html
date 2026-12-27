@@ -230,8 +230,9 @@ body.pef-open .workout-header{padding-top:8px;padding-bottom:8px;}
 body.pef-open .workout-header>*:not(.workout-stats){display:none!important;}
 body.kp-open #workout-actions-bar{display:none;}
 body.kp-open .timer-bar{bottom:var(--kp-h,240px);}
+body.kp-open .timer-bar,body.pef-open .timer-bar{box-shadow:0 8px 0 var(--bg2);}
 body.kp-open #exercises-container{padding-bottom:calc(var(--kp-h,240px) + 90px);}
-.kp-top{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--text2);padding:0 4px 6px;}
+.kp-top{display:flex;justify-content:flex-end;align-items:center;font-size:12px;color:var(--text2);padding:0 4px 2px;}
 .kp-top button{background:none;border:none;color:var(--text2);font-size:13px;padding:4px 8px;}
 .kp-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;}
 .kp-grid button{height:44px;border:1px solid var(--border);border-radius:10px;background:var(--bg3);color:var(--text);font-size:18px;font-weight:700;font-family:inherit;touch-action:manipulation;}
@@ -246,7 +247,6 @@ body.kp-open #undo-toast{bottom:calc(var(--kp-h,240px) + 50px)!important;}
 body.kp-open .timer-bar{padding:4px 14px;}
 body.kp-open .timer-bar>div:first-child{display:flex;align-items:baseline;gap:10px;}
 body.kp-open .timer-bar>div:first-child *{font-size:15px!important;margin:0!important;}
-#kp-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;}
 .kp-top button{white-space:nowrap;flex-shrink:0;}
 .workout-header.compact,body.kp-open .workout-header{padding-top:8px;padding-bottom:8px;}
 .workout-header.compact>*:not(.workout-stats),body.kp-open .workout-header>*:not(.workout-stats){display:none!important;}
@@ -287,6 +287,7 @@ body.kp-open .timer-bar>div:first-child *{font-size:15px!important;margin:0!impo
 .pef-later,.pef-back{display:none;}
 /* 2026-12-26: one-tap effort, last time's numbers, one-line rest timer, PR banner clear of the sets */
 #kp-effort{display:none;}
+#exercises-container .set-input[data-dec]{width:48px;padding-left:0;padding-right:0;letter-spacing:-0.5px;} /* room for 100.5 */
 #exercises-container .set-input.est-reps{border:1px dashed var(--accent2);color:var(--accent2);}
 body.kp-effort #set-keypad .kp-grid{display:none;}
 body.kp-effort #kp-effort{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:0 8px 8px;}
@@ -674,7 +675,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
 
 <!-- TIMER BAR -->
 <div id="set-keypad" aria-label="Number keypad">
-  <div class="kp-top"><span id="kp-label"></span><button type="button" onclick="closeSetKeypad()">Close ⌄</button></div>
+  <div class="kp-top"><button type="button" onclick="closeSetKeypad()">Close ⌄</button></div>
   <div id="kp-effort"></div>
   <div class="kp-grid">
     <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button><button data-k="plus">+</button>
@@ -930,7 +931,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-27.3</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-27.7</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -10428,8 +10429,6 @@ function openSetKeypad(inp,noScroll){
   const eff=kpIsEffort(inp);
   const field=eff?(card&&[...card.querySelectorAll('th')].some(h=>h.textContent.trim()==='RIR')?'RIR':'RPE'):inp.dataset.dec?'kg':reps.length>1?(reps.indexOf(inp)===0?'left reps':'right reps'):'reps';
   const setNo=row.cells[0]&&row.cells[0].textContent.trim();
-  document.getElementById('kp-label').textContent=(name?name.textContent.replace(/\s*›\s*$/,'')+' · ':'')+(setNo?'set '+setNo+' · ':'')+field;
-  if(inp.classList.contains('est-reps'))document.getElementById('kp-label').textContent+=repFactor(activeWorkout.exercises[+inp.closest('tr').id.split('-')[2]].exId)?' · from your sets':' · formula';
   document.body.classList.add('kp-open');
   const at=/^set-row-(\d+)-(\d+)$/.exec(row.id||'');
   document.body.classList.toggle('kp-effort',eff);
