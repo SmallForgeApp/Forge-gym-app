@@ -923,7 +923,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-26.12</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-27.1</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -10390,15 +10390,20 @@ function carryWeightDown(){
 }
 // 2026-12-26: one "current set" is always highlighted; it is remembered as the set object so it survives redraws.
 let curSet=null;
+const setPending=x=>!x.done||!!(x.myoBursts&&x.myoBursts.some(b=>!b.done));
+function openBurstSoon(){setTimeout(()=>{markCurrentSet();const r=document.querySelector('#exercises-container tr.cur-row');if(r&&r.classList.contains('myo-burst-row'))openCurrentSet(r);},350);}
 function markCurrentSet(){
   document.querySelectorAll('#exercises-container tr.cur-row').forEach(r=>r.classList.remove('cur-row'));
   if(!activeWorkout)return;
   const list=activeWorkout.exercises;
-  let e=list.findIndex(x=>x.sets.includes(curSet)&&!curSet.done),i=e<0?-1:list[e].sets.indexOf(curSet);
-  if(e<0){e=list.findIndex(x=>!x.finished&&x.sets.some(y=>!y.done));if(e<0)return;i=list[e].sets.findIndex(y=>!y.done);}
-  const row=document.getElementById('set-row-'+e+'-'+i);if(row)row.classList.add('cur-row');
+  let e=list.findIndex(x=>x.sets.includes(curSet)&&setPending(curSet)),i=e<0?-1:list[e].sets.indexOf(curSet);
+  if(e<0){e=list.findIndex(x=>!x.finished&&x.sets.some(setPending));if(e<0)return;i=list[e].sets.findIndex(setPending);}
+  let row=document.getElementById('set-row-'+e+'-'+i);
+  if(row&&list[e].sets[i].done){do{row=row.nextElementSibling;}while(row&&row.classList.contains('myo-burst-row')&&row.classList.contains('completed'));}
+  if(row)row.classList.add('cur-row');
 }
 function openCurrentSet(row){
+  if(row.classList.contains('myo-burst-row')){const b=row.querySelector('.set-input');if(b&&!document.querySelector('.modal-overlay.open,.pef-panel.pef-sheet')){b.focus({preventScroll:true});openSetKeypad(b,true);}return;}
   const m=/^set-row-(\d+)-(\d+)$/.exec(row.id);if(!m||document.querySelector('.modal-overlay.open,.pef-panel.pef-sheet'))return;
   const set=activeWorkout.exercises[+m[1]].sets[+m[2]];if(!set||set.done||!row.offsetParent)return;
   const box=row.querySelector('.set-input');if(box){box.focus({preventScroll:true});openSetKeypad(box,true);}
@@ -10421,7 +10426,7 @@ function openSetKeypad(inp,noScroll){
   document.body.classList.add('kp-open');
   const at=/^set-row-(\d+)-(\d+)$/.exec(row.id||'');
   document.body.classList.toggle('kp-effort',eff);
-  if(eff)document.getElementById('kp-effort').innerHTML=(field==='RIR'?[0,1,2,3,4,5]:[5,6,7,8,9,10]).map(v=>'<button type="button" onclick="pickEffort('+v+')">'+v+'</button>').join('')+'<button type="button" class="wide" onclick="kpPress(\'tick\')">\u2713 Set</button>';
+  if(eff)document.getElementById('kp-effort').innerHTML=(field==='RIR'?[0,1,2,3,4,5]:[5,6,7,8,9,10]).map(v=>'<button type="button" onclick="pickEffort('+v+')">'+v+'</button>').join('')+'<button type="button" class="wide" onclick="kpPress(\'tick\')">'+(inp.value===''?'\u2713 Set without '+field:'\u2713 Set')+'</button>';
   if(!modalStack.includes('set-keypad')){modalStack.push('set-keypad');if(skipNextPopstate>0)pendingHistoryPush.push('set-keypad');else history.pushState({forgeModal:'set-keypad'},'');}
   document.body.style.setProperty('--kp-h',document.getElementById('set-keypad').offsetHeight+'px');
   const m=/^set-row-(\d+)-(\d+)$/.exec(row.id||'');if(m)curSet=activeWorkout.exercises[+m[1]].sets[+m[2]];
@@ -10468,6 +10473,8 @@ function kpPress(k){
     if(kpInput.closest('tr').querySelector('.complete-btn'))k='tick';else{closeSetKeypad();return;}
   }
   if(k==='tick'){
+    const tr=kpInput.closest('tr'),eff=tr.querySelector('.rpe-input'),cb=tr.querySelector('.complete-btn');
+    if(eff&&eff!==kpInput&&eff.value===''&&cb&&!cb.classList.contains('done')){eff.focus();return;}
     const btn=kpInput.closest('tr').querySelector('.complete-btn');closeSetKeypad();
     if(btn&&!btn.classList.contains('done'))btn.click();
     else if(btn){const r=document.querySelector('#exercises-container tr.cur-row'),m=r&&/^set-row-(\d+)-(\d+)$/.exec(r.id);if(m)snapToSet(+m[1],+m[2]);}
@@ -10607,6 +10614,13 @@ function renderTodayCard(){
   const el=document.getElementById('today-card');if(!el)return;
   let t=null;try{t=peekAutoRoutine();}catch(e){console.error('today card failed:',e);}
   const chips=t?Object.keys(t.by).map(m=>'<span class="muscle-tag">'+m+' '+t.by[m]+'</span>').join(' '):'';
+  const cyc=(state.mesocycles||[]).find(m=>m.id===state.activeMesoId);
+  const meso=document.getElementById('home-sec-meso'),auto=document.getElementById('home-sec-autoRoutine');
+  if(cyc&&(cyc.routineIds||[]).length&&meso&&auto){
+    meso.style.order=auto.style.order; // same slot; the cycle is earlier in the page, so it shows first
+    el.innerHTML='<button class="btn btn-ghost btn-full" style="font-size:13px" onclick="openAutoRoutineFromHome()">Auto Routine instead'+(t?' \u00b7 about '+t.mins+' min':'')+'</button>';
+    return;
+  }
   el.innerHTML='<div style="background:var(--bg2);border:1px solid var(--border);border-radius:16px;padding:12px 14px">'
     +'<div style="display:flex;justify-content:space-between;margin-bottom:8px"><b>Today</b><span class="small text2">'+(t?'about '+t.mins+' min':'')+'</span></div>'
     +'<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">'+(chips||'<span class="small text2">Nothing is due right now.</span>')+'</div>'
@@ -15199,7 +15213,15 @@ function buildExerciseCard(exIdx){
   return wrap;
 }
 
+// Estimate and "typed" marks belong to one workout; a set copied from history starts clean.
+function tidySet(set){
+  const key=activeWorkout.flagKey||(activeWorkout.flagKey=Date.now());
+  if(set.flagKey===key)return;
+  ['estReps','typedR','estreps','estrepsL','estrepsR','wasreps','wasrepsL','wasrepsR','autoestreps','autoestrepsL','autoestrepsR'].forEach(k=>delete set[k]);
+  set.flagKey=key;
+}
 function renderSets(exIdx){
+  activeWorkout.exercises[exIdx].sets.forEach(tidySet);
   const ex=activeWorkout.exercises[exIdx];
   const exData=getExercise(ex.exId)||{bw:'no'};
   const tbody=document.getElementById('sets-body-'+exIdx);if(!tbody)return;
@@ -15421,8 +15443,8 @@ function estimateReps(exIdx,setIdx,inputEl){
   const t=getSetTarget(ex.exId,ex,setIdx,data,activeWorkout.sourceRoutineId);
   const from=t&&t.weight>0?t:ps;if(!from||!(from.weight>0))return;
   const rir=ps&&ps.rpe!=null?(ps.useRIR?ps.rpe:10-ps.rpe):0;
-  const k0=repFactor(ex.exId)||30;
-  const est=r=>Math.round(k0*(from.weight*(1+(r+rir)/k0)/set.weight-1)-rir);
+  const lk=repFactor(ex.exId),k0=lk||30,share=lk?1:0.6; // real logs: the plain formula moves reps too far, so count 60%
+  const est=r=>Math.round(r+share*(k0*(from.weight*(1+(r+rir)/k0)/set.weight-1)-rir-r));
   const boxes=row.querySelectorAll('.set-input:not([data-dec])');
   (data.uni?['repsL','repsR']:['reps']).forEach((k,n)=>{
     const flag='auto'+k[0].toUpperCase()+k.slice(1),mark='est'+k;
@@ -15454,6 +15476,13 @@ function updateSet(exIdx,setIdx,field,value,inputEl){
   }
   if(field.startsWith('reps')){set['est'+field]=false;set.estReps=!!(set.estreps||set.estrepsL||set.estrepsR);if(inputEl)inputEl.classList.remove('est-reps');}
   if(field==='weight')estimateReps(exIdx,setIdx,inputEl);
+  // one-sided moves: left reps carry to the right unless the right was typed, or the set is already ticked
+  if(field==='repsR')set.typedR=true;
+  const right=field==='repsL'&&!set.done&&!set.typedR&&inputEl&&inputEl.closest('tr').querySelectorAll('.set-input:not([data-dec])')[1];
+  if(right){
+    set.repsR=set.repsL;set.autoRepsR=false;set.estrepsR=false;set.estReps=!!set.estrepsL;
+    set.reps=(set.repsL||0)+(set.repsR||0);right.value=inputEl.value;right.classList.remove('est-reps');
+  }
   if(field==='rpe')renderSets(exIdx);
   updateWorkoutStats();
 }
@@ -15486,9 +15515,13 @@ function finishSetSlot(exIdx,setIdx,opts){
   if(ex.supersetGroup!=null){
     groupIdxs=activeWorkout.exercises.map((e,i)=>({e,i})).filter(x=>x.e.supersetGroup===ex.supersetGroup).map(x=>x.i);
     myPos=groupIdxs.indexOf(exIdx);
-    const nextGroupIdx=groupIdxs[(myPos+1)%groupIdxs.length];
+    let nextGroupIdx,nextSetIdx=-1;
+    for(let k=1;k<=groupIdxs.length&&nextSetIdx<0;k++){
+      nextGroupIdx=groupIdxs[(myPos+k)%groupIdxs.length];
+      const l=activeWorkout.exercises[nextGroupIdx].sets;
+      nextSetIdx=l.findIndex((x,si)=>!x.done&&si>=setIdx);if(nextSetIdx<0)nextSetIdx=l.findIndex(x=>!x.done);
+    }
     const nextEx=activeWorkout.exercises[nextGroupIdx];
-    const nextSetIdx=nextEx.sets.findIndex((s,si)=>!s.done&&si>=setIdx)||nextEx.sets.findIndex(s=>!s.done);
     // SUPERSET FEEDBACK-SURVEY FIX (2026-08-17, user's report): this exercise finishing its LAST
     // set is exactly the moment checkExerciseFeedbackTrigger below might open its feedback survey
     // — the auto-jump used to fire regardless, 300ms later, yanking scroll/focus to the next
@@ -15539,8 +15572,10 @@ function finishSetSlot(exIdx,setIdx,opts){
   }
   checkExerciseFeedbackTrigger(exIdx);
   if(ex.supersetGroup==null){
+    if(set.myoBursts&&set.myoBursts.some(b=>!b.done)){curSet=set;openBurstSoon();}else{
     const nx=ex.sets.findIndex((x,n)=>n>setIdx&&!x.done),open=nx>=0?nx:ex.sets.findIndex(x=>!x.done);
     if(open>=0)snapToSet(exIdx,open);else if(!pefPanelOpenIdxs.has(exIdx))snapToNextExercise(exIdx);
+    }
   }
   try{reconcileRampExtraSets();}catch(e){console.error('reconcileRampExtraSets failed, skipping:',e);}
 }
@@ -15588,6 +15623,7 @@ function toggleMyoBurstDone(exIdx,setIdx,burstIdx){
       finishSetSlot(exIdx,setIdx,{chainComplete:true});
     }else{
       startRestTimer(MYO_DROPSET_CHAIN_TIMER_SECS,'Myo — next burst');
+      curSet=set;openBurstSoon();
     }
   }
 }
@@ -15683,6 +15719,7 @@ function toggleSetDone(exIdx,setIdx){
     // 2026-08-11, fixes the same bug finishSetSlot's comment describes.
     if(set.myoBursts&&set.myoBursts.length){
       startRestTimer(MYO_DROPSET_CHAIN_TIMER_SECS,'Myo — next burst');
+      curSet=set;openBurstSoon();
       return;
     }
     // Drop-set chain: only its LAST step should advance/trigger feedback — same bug, same fix.
@@ -16746,7 +16783,7 @@ function renderPickerStep(){
     titleEl.textContent='Configure';
     addBar.style.display='block';
     const addBarBtn=document.getElementById('picker-add-bar-btn');
-    if(addBarBtn)addBarBtn.textContent=pickerState.addMode==='pool'?'＋ Add to Auto Pool':pickerState.addMode==='mine'?'＋ Save to My Exercises':pickerDestination==='pool'?'＋ Add to Pool':pickerDestination==='routine'?'＋ Add to Routine':'＋ Add to Workout';
+    if(addBarBtn)addBarBtn.textContent=pickerState.addMode==='pool'?'＋ Add to Auto Pool':pickerState.addMode==='mine'?'＋ Save to My Exercises':pickerDestination==='pool'?'＋ Add to Pool':!activeWorkout&&pickerDestination!=='routine'?'View progress':pickerDestination==='routine'?'＋ Add to Routine':'＋ Add to Workout';
     const ex=pickerState.exDef;
     const muscle=pickerState.muscle;
     const store=getCatFieldStore(muscle,ex.name);
@@ -16922,6 +16959,15 @@ function pickerAddExercise(){
     save();
     closeModal('modal-add-exercise');
     setTimeout(()=>{renderAutoRoutinePoolList();openModal('modal-auto-routine-pool');},300);
+  }else if(!activeWorkout){
+    closeModal('modal-add-exercise');
+    setTimeout(()=>{ // no history for this exact setup: show the most-used one of the same exercise, and name it
+      const base=n=>n.split(' · ')[0],used=id=>(state.history||[]).filter(w=>(w.exercises||[]).some(x=>x.exId===id)).length;
+      let id=resolved.id;
+      if(!used(id)){const best=state.exercises.filter(e=>base(e.name)===base(resolved.name)).sort((a,b)=>used(b.id)-used(a.id))[0];if(best&&used(best.id))id=best.id;}
+      openProgressModal(id);
+      const t=document.querySelector('#modal-progress .modal-title');if(t)t.textContent=getExercise(id).name+' — Progress';
+    },300);
   }else{
     addExerciseToWorkout(resolved.id);
     closeModal('modal-add-exercise');
