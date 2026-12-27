@@ -221,6 +221,13 @@ body:where(:has(.timer-bar.visible)) #exercises-container{padding-bottom:90px;}
 /* 2026-12-23: FORGE's own workout keypad, and a one-line workout header while scrolled or typing */
 #set-keypad{display:none;position:fixed;left:0;right:0;bottom:0;z-index:150;background:var(--bg2);border-top:1px solid var(--border);padding:6px 8px calc(8px + env(safe-area-inset-bottom,0px));}
 body.kp-open #set-keypad{display:block;}
+#set-keypad{display:block;visibility:hidden;transform:translateY(100%);transition:transform .2s ease-out,visibility 0s .2s;}
+body.kp-open #set-keypad{visibility:visible;transform:none;transition:transform .2s ease-out;}
+@keyframes sheetUp{from{transform:translateY(100%)}to{transform:none}}
+#exercises-container .pef-panel.pef-sheet{animation:sheetUp .2s ease-out;}
+@media (prefers-reduced-motion:reduce){#set-keypad,body.kp-open #set-keypad{transition:none;}#exercises-container .pef-panel.pef-sheet{animation:none;}}
+body.pef-open .workout-header{padding-top:8px;padding-bottom:8px;}
+body.pef-open .workout-header>*:not(.workout-stats){display:none!important;}
 body.kp-open #workout-actions-bar{display:none;}
 body.kp-open .timer-bar{bottom:var(--kp-h,240px);}
 body.kp-open #exercises-container{padding-bottom:calc(var(--kp-h,240px) + 90px);}
@@ -923,7 +930,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-27.1</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-27.3</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -10391,7 +10398,7 @@ function carryWeightDown(){
 // 2026-12-26: one "current set" is always highlighted; it is remembered as the set object so it survives redraws.
 let curSet=null;
 const setPending=x=>!x.done||!!(x.myoBursts&&x.myoBursts.some(b=>!b.done));
-function openBurstSoon(){setTimeout(()=>{markCurrentSet();const r=document.querySelector('#exercises-container tr.cur-row');if(r&&r.classList.contains('myo-burst-row'))openCurrentSet(r);},350);}
+function openBurstSoon(){setTimeout(()=>{markCurrentSet();const r=document.querySelector('#exercises-container tr.cur-row');if(r&&r.classList.contains('myo-burst-row'))openCurrentSet(r);},160);}
 function markCurrentSet(){
   document.querySelectorAll('#exercises-container tr.cur-row').forEach(r=>r.classList.remove('cur-row'));
   if(!activeWorkout)return;
@@ -10403,10 +10410,10 @@ function markCurrentSet(){
   if(row)row.classList.add('cur-row');
 }
 function openCurrentSet(row){
-  if(row.classList.contains('myo-burst-row')){const b=row.querySelector('.set-input');if(b&&!document.querySelector('.modal-overlay.open,.pef-panel.pef-sheet')){b.focus({preventScroll:true});openSetKeypad(b,true);}return;}
+  if(row.classList.contains('myo-burst-row')){const b=row.querySelector('.set-input');if(b&&!document.querySelector('.modal-overlay.open,.pef-panel.pef-sheet')){kpQuiet=true;b.focus({preventScroll:true});openSetKeypad(b,true);kpQuiet=false;}return;}
   const m=/^set-row-(\d+)-(\d+)$/.exec(row.id);if(!m||document.querySelector('.modal-overlay.open,.pef-panel.pef-sheet'))return;
   const set=activeWorkout.exercises[+m[1]].sets[+m[2]];if(!set||set.done||!row.offsetParent)return;
-  const box=row.querySelector('.set-input');if(box){box.focus({preventScroll:true});openSetKeypad(box,true);}
+  const box=row.querySelector('.set-input');if(box){kpQuiet=true;box.focus({preventScroll:true});openSetKeypad(box,true);kpQuiet=false;}
 }
 const kpRowBoxes=inp=>[...inp.closest('tr').querySelectorAll('.set-input,.rpe-input')];
 function openSetKeypad(inp,noScroll){
@@ -10433,17 +10440,25 @@ function openSetKeypad(inp,noScroll){
   markCurrentSet();
   const boxes=kpRowBoxes(inp);
   document.querySelector('#set-keypad [data-k="next"]').textContent=boxes.indexOf(inp)===boxes.length-1?'Next set':'Next';
-  if(!noScroll)setTimeout(()=>{if(kpInput===inp)inp.scrollIntoView({block:'center',behavior:'smooth'});},60);
+  if(!noScroll&&!kpQuiet)setTimeout(()=>{
+    if(kpInput!==inp)return;
+    const r=inp.getBoundingClientRect(),tm=document.getElementById('timer-bar');
+    const low=window.innerHeight-document.getElementById('set-keypad').offsetHeight-(tm.classList.contains('visible')?tm.offsetHeight:0);
+    if(r.top<document.getElementById('exercises-container').getBoundingClientRect().top||r.bottom>low)inp.scrollIntoView({block:'center',behavior:'smooth'});
+  },60);
 }
 // Effort is one tap: picking a value records it and ticks the set.
 function pickEffort(v){if(!kpInput)return;kpWrite(String(v));kpPress('tick');}
+let kpHold=false,kpHoldTimer=null,kpQuiet=false;
+function kpRelease(){if(kpInput)return;document.body.classList.remove('kp-open','kp-effort');queueMicrotask(syncPefSheet);}
 function closeSetKeypad(){
-  document.body.classList.remove('kp-effort');
   queueMicrotask(syncPefSheet);
   try{carryWeightDown();}catch(e){console.error('carry weight failed:',e);}
   kpStart=kpInput?kpInput.value:'';
   if(kpInput){kpInput.classList.remove('kp-active');kpInput.blur();}
-  kpInput=null;document.body.classList.remove('kp-open');
+  kpInput=null;
+  clearTimeout(kpHoldTimer);
+  if(kpHold)kpHoldTimer=setTimeout(kpRelease,500);else kpRelease();
   const i=typeof modalStack!=='undefined'?modalStack.lastIndexOf('set-keypad'):-1;
   if(i!==-1){
     modalStack.splice(i,1);
@@ -10475,9 +10490,10 @@ function kpPress(k){
   if(k==='tick'){
     const tr=kpInput.closest('tr'),eff=tr.querySelector('.rpe-input'),cb=tr.querySelector('.complete-btn');
     if(eff&&eff!==kpInput&&eff.value===''&&cb&&!cb.classList.contains('done')){eff.focus();return;}
-    const btn=kpInput.closest('tr').querySelector('.complete-btn');closeSetKeypad();
+    const btn=kpInput.closest('tr').querySelector('.complete-btn');kpHold=true;closeSetKeypad();
     if(btn&&!btn.classList.contains('done'))btn.click();
     else if(btn){const r=document.querySelector('#exercises-container tr.cur-row'),m=r&&/^set-row-(\d+)-(\d+)$/.exec(r.id);if(m)snapToSet(+m[1],+m[2]);}
+    kpHold=false;
     return;
   }
   let v=kpFresh?'':kpBuf;
@@ -10646,8 +10662,8 @@ function snapWorkout(getTarget){
       const below=at(t.focus).bottom-view.top+8;
       if(below-y>room)y=Math.min(below-room,at(t.focus).top-view.top-8); // too tall: keep what needs filling in on screen
     }
-    box.scrollBy({top:y,behavior:'smooth'});
-  },350);
+    if(Math.abs(y)>4)box.scrollBy({top:y,behavior:'smooth'});
+  },160);
 }
 const cardOf=exIdx=>{const el=document.getElementById('pef-panel-'+exIdx);return el&&el.closest('.exercise-card');};
 function snapToSet(exIdx,setIdx){snapWorkout(()=>({card:cardOf(exIdx),focus:document.getElementById('set-row-'+exIdx+'-'+setIdx),open:true}));}
@@ -11408,6 +11424,7 @@ function syncPefSheet(){
     const ex=activeWorkout.exercises[+sheet.id.slice(10)],d=ex&&getExercise(ex.exId);
     sheet.querySelector('.pef-title').textContent=(pefFinish?'Before you finish'+(pefFinish.queue.length?' ('+pefFinish.queue.length+' more after this)':'')+': ':'How did that feel? · ')+(d?d.name:'');
   }
+  if(sheet&&!kpInput)document.body.classList.remove('kp-open','kp-effort');
   document.body.classList.toggle('pef-open',!!sheet&&!kpInput);
   if(sheet&&!kpInput)document.body.style.setProperty('--pef-h',sheet.offsetHeight+'px');
 }
@@ -15434,7 +15451,7 @@ function openFirstSet(){
     const r=document.querySelector('#exercises-container tr.cur-row'),m=r&&/^set-row-(\d+)-(\d+)$/.exec(r.id);
     if(!m||!r.offsetParent)return;
     clearInterval(firstOpenTimer);snapToSet(+m[1],+m[2]);
-  },500);
+  },200);
 }
 function estimateReps(exIdx,setIdx,inputEl){
   const ex=activeWorkout.exercises[exIdx],set=ex.sets[setIdx],data=getExercise(ex.exId),row=inputEl&&inputEl.closest('tr');
@@ -20898,6 +20915,10 @@ async function checkForUpdate(){
     const localMatch=document.getElementById('build-stamp').textContent.match(/FORGE build ([\d.\-]+)/);
     const remote=remoteMatch?remoteMatch[1]:null;
     const local=localMatch?localMatch[1]:null;
+    if(!remote){
+      statusEl.textContent='\u26a0\ufe0f The file online isn\u2019t FORGE. Nothing was changed here. Upload your FORGE file as index.html on GitHub.';
+      btn.disabled=false;return;
+    }
     if(remote&&local&&remote!==local){
       statusEl.textContent='A newer build ('+remote+') is available — reloading...';
       setTimeout(()=>{location.href=location.pathname+'?_v='+Date.now();},900);
