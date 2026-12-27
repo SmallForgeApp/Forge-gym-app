@@ -937,7 +937,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-27.8</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-27.9</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -5948,19 +5948,17 @@ function renderActiveMesoHero(){
   // Next — behind a "Show N more" toggle, rather than always rendering the whole lap. A row
   // with a still-open Revisit is always forced visible regardless of the cap — hiding it would
   // silently defeat the point of the catch-up window.
-  const REEL_CAP=2;
-  const isReelExpanded=!!mesoReelExpanded[mesoIdx];
-  let visibleOrder=displayOrder,hiddenCount=0;
-  if(!isReelExpanded&&displayOrder.length>REEL_CAP*2+1){
-    const startPos=Math.max(0,half-REEL_CAP),endPos=Math.min(displayOrder.length-1,half+REEL_CAP);
-    const keepPositions=new Set();
-    displayOrder.forEach((entry,p)=>{
-      if(p>=startPos&&p<=endPos||getValidSkipEntry(meso,entry.idx))keepPositions.add(p);
-    });
-    visibleOrder=Array.from(keepPositions).sort((a,b)=>a-b).map(p=>displayOrder[p]);
-    hiddenCount=displayOrder.length-visibleOrder.length;
-  }
-
+  const afterIdx=seqLen>1?(nextIdx+1)%seqLen:-1;
+  const visibleOrder=displayOrder.filter((e,p)=>p===half||p===half+1||getValidSkipEntry(meso,e.idx));
+  const musclesLine=list=>[...new Set(list.map(id=>(getExercise(id)||{}).muscle).filter(Boolean))].join(' · ');
+  const tag=t=>'<div style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--text3);text-transform:uppercase">'+t+'</div>';
+  // last session actually trained, whatever it was, so the muscles just worked are on show
+  let last=null;
+  (state.history||[]).forEach(w=>{if((w.exercises||[]).some(e=>(e.sets||[]).some(x=>x.done))&&(!last||new Date(w.date)>new Date(last.date)))last=w;});
+  const lastHtml=last?'<div style="padding:8px 4px;border-bottom:1px solid var(--border);cursor:pointer" onclick="switchTab(\'history\')">'
+    +tag('Last \u00b7 '+new Date(last.date).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'}))
+    +'<div class="tight-name">'+escHtml(last.name||'Workout')+'</div>'
+    +'<div class="small text2">'+escHtml(musclesLine(last.exercises.filter(e=>(e.sets||[]).some(x=>x.done)).map(e=>e.exId)))+'</div></div>':'';
   const rowsHtml=visibleOrder.map(({idx,rotNum})=>{
     const rid=meso.routineIds[idx];
     const r=getRoutine(rid);if(!r)return'';
@@ -5985,8 +5983,9 @@ function renderActiveMesoHero(){
         +'<div style="width:32px;height:32px;border-radius:10px;background:var(--accent);color:#0F1117;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:800;flex-shrink:0">'+(idx+1)+'</div>'
         +'<div style="width:40px;height:40px;border-radius:12px;background:'+col+'20;display:flex;align-items:center;justify-content:center;flex-shrink:0">'+getCategoryIconSVG(muscat,20,col)+'</div>'
         +'<div style="flex:1;min-width:0">'
-        +'<div style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--accent);text-transform:uppercase;margin-bottom:1px">Up Next</div>'
+        +'<div style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--accent);text-transform:uppercase;margin-bottom:1px">'+(last&&new Date(last.date).toDateString()===new Date().toDateString()?'Up next':'Today')+'</div>'
         +'<div class="bold" style="font-size:15px;line-height:1.2">'+escHtml(r.name)+rirBadge+restingBadge+'</div>'
+        +'<div class="small text2">'+escHtml(musclesLine(r.exerciseIds||[]))+'</div>'
         +'<div style="display:flex;align-items:center;gap:6px;margin-top:4px">'+showBtn+'<span class="small text2">'+est+'</span></div>'
         +'</div>'
         +'<div style="display:flex;flex-direction:column;gap:5px;flex-shrink:0">'
@@ -6011,18 +6010,11 @@ function renderActiveMesoHero(){
     }
     return '<div style="display:flex;align-items:center;background:transparent;border-bottom:1px solid var(--border);padding:8px 4px;cursor:pointer" onclick="openGymSetupPreview('+state.routines.indexOf(r)+')">'
       +'<div style="width:3px;background:'+col+';align-self:stretch;border-radius:2px;margin-right:8px;flex-shrink:0"></div>'
-      +'<div style="width:22px;text-align:center;font-size:11px;color:var(--text3);font-weight:700;flex-shrink:0">'+(idx+1)+'</div>'
       +'<div style="width:28px;height:28px;border-radius:7px;background:'+col+'18;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin:0 8px">'+getCategoryIconSVG(muscat,14,col)+'</div>'
-      +'<div style="flex:1;min-width:0"><div class="tight-name">'+escHtml(r.name)+rirBadge+restingBadge+'</div></div>'
+      +'<div style="flex:1;min-width:0">'+(idx===afterIdx?tag('Next'):'')+'<div class="tight-name">'+escHtml(r.name)+rirBadge+restingBadge+'</div><div class="small text2">'+escHtml(musclesLine(r.exerciseIds||[]))+'</div></div>'
       +'<span class="small text3" style="flex-shrink:0">'+n+' ex</span>'
       +'</div>';
   }).join('');
-  const reelToggleHtml=hiddenCount>0
-    ?'<div style="text-align:center;padding:6px 0"><button class="btn btn-ghost btn-sm" onclick="toggleMesoReelExpand('+mesoIdx+')" style="font-size:11px;color:var(--text3)">Show '+hiddenCount+' more ▾</button></div>'
-    :(isReelExpanded&&displayOrder.length>REEL_CAP*2+1
-      ?'<div style="text-align:center;padding:6px 0"><button class="btn btn-ghost btn-sm" onclick="toggleMesoReelExpand('+mesoIdx+')" style="font-size:11px;color:var(--text3)">Show less ▴</button></div>'
-      :'');
-
   const heroPhaseBadge=meso.phase==='deload'
     ?' <span class="tight-badge" style="background:#ff8c0022;color:#ff8c00">DELOAD</span>'
     :meso.phase==='finished'?' <span class="tight-badge" style="background:#2ed57322;color:#2ed573">COMPLETE</span>':'';
@@ -6031,7 +6023,7 @@ function renderActiveMesoHero(){
     +'<div style="font-size:11px;font-weight:700;letter-spacing:1.2px;color:var(--accent);text-transform:uppercase">'+escHtml(meso.name)+heroPhaseBadge+'</div>'
     +'<div style="font-size:11px;color:var(--text3);cursor:pointer" onclick="openMesocycleDetail('+mesoIdx+')">Manage ›</div>'
     +'</div>'
-    +'<div style="background:var(--bg2);border-radius:var(--radius);padding:8px 10px;border:1px solid var(--border);box-shadow:var(--shadow)">'+measurementsHtml+undoSkipHtml+rowsHtml+reelToggleHtml+'</div></div>';
+    +'<div style="background:var(--bg2);border-radius:var(--radius);padding:8px 10px;border:1px solid var(--border);box-shadow:var(--shadow)">'+lastHtml+measurementsHtml+undoSkipHtml+rowsHtml+'</div></div>';
 }
 
 function toggleMesoReelExpand(mesoIdx){
