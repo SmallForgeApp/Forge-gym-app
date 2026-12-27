@@ -288,6 +288,11 @@ body.kp-open .timer-bar>div:first-child *{font-size:15px!important;margin:0!impo
 /* 2026-12-26: one-tap effort, last time's numbers, one-line rest timer, PR banner clear of the sets */
 #kp-effort{display:none;}
 #exercises-container .set-input[data-dec]{width:48px;padding-left:0;padding-right:0;letter-spacing:-0.5px;} /* room for 100.5 */
+/* while the rest timer shows, Close lives in its bar instead of on a row of its own */
+#timer-bar .kp-bar-close{display:none;}
+body.kp-open #timer-bar .kp-bar-close{display:block;margin-left:auto;min-width:48px;font-size:18px;line-height:1;}
+body.kp-open:has(#timer-bar.visible) #set-keypad .kp-top{display:none;}
+body.kp-open:has(#timer-bar.visible) #set-keypad{padding-top:8px;}
 #exercises-container .set-input.est-reps{border:1px dashed var(--accent2);color:var(--accent2);}
 body.kp-effort #set-keypad .kp-grid{display:none;}
 body.kp-effort #kp-effort{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:0 8px 8px;}
@@ -691,6 +696,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
   <button class="btn btn-ghost btn-sm" onclick="addTimer(30)">+30s</button>
   <button class="btn btn-ghost btn-sm" onclick="stopTimer()">Skip</button>
   <button class="btn btn-ghost btn-sm" onclick="editLastSet()" aria-label="Edit last set">✎ Last</button>
+  <button class="btn btn-ghost btn-sm kp-bar-close" onclick="closeSetKeypad()" aria-label="Close keypad">⌄</button>
 </div>
 
 <!-- HISTORY -->
@@ -931,7 +937,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-27.7</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-27.8</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -10449,6 +10455,7 @@ function openSetKeypad(inp,noScroll){
 // Effort is one tap: picking a value records it and ticks the set.
 function pickEffort(v){if(!kpInput)return;kpWrite(String(v));kpPress('tick');}
 let kpHold=false,kpHoldTimer=null,kpQuiet=false;
+addEventListener('load',()=>{const k=document.getElementById('set-keypad');if(k&&window.ResizeObserver)new ResizeObserver(()=>{if(k.offsetHeight)document.body.style.setProperty('--kp-h',k.offsetHeight+'px');}).observe(k,{box:'border-box'});});
 function kpRelease(){if(kpInput)return;document.body.classList.remove('kp-open','kp-effort');queueMicrotask(syncPefSheet);}
 function closeSetKeypad(){
   queueMicrotask(syncPefSheet);
