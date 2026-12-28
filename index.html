@@ -293,6 +293,10 @@ body.kp-open .timer-bar>div:first-child *{font-size:15px!important;margin:0!impo
 body.kp-open #timer-bar .kp-bar-close{display:block;margin-left:auto;min-width:48px;font-size:18px;line-height:1;}
 body.kp-open:has(#timer-bar.visible) #set-keypad .kp-top{display:none;}
 body.kp-open:has(#timer-bar.visible) #set-keypad{padding-top:8px;}
+@keyframes reelUp{from{transform:translateY(18px);opacity:.4}}
+@keyframes reelDown{from{transform:translateY(-18px);opacity:.4}}
+.reel-up{animation:reelUp .18s ease-out;}
+.reel-down{animation:reelDown .18s ease-out;}
 #exercises-container .set-input.est-reps{border:1px dashed var(--accent2);color:var(--accent2);}
 body.kp-effort #set-keypad .kp-grid{display:none;}
 body.kp-effort #kp-effort{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:0 8px 8px;}
@@ -937,7 +941,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-27.9</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-27.11</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -5889,6 +5893,8 @@ async function sendNtfyTest(){
   const r=await ntfyFetch(ntfyUrl(state.ntfyTopic,null,null,{title:'FORGE: test reminder',tags:'muscle'}),{method:'POST',body:'If this reached your phone, MEV reminders will too.'});
   say(r.ok?(r.opaque?'Sent, but the browser wouldn\u2019t show ntfy\u2019s reply \u2014 check your phone.':'Sent \u2014 it should arrive in the ntfy app within a few seconds.'):'Couldn\u2019t send: '+r.error+'.');
 }
+var mesoReelOffset=0,mesoReelKey='',mesoReelAnim='',mesoReelY=0;
+function mesoReelMove(d){mesoReelOffset+=d;mesoReelAnim=d>0?'reel-up':'reel-down';renderActiveMesoHero();}
 function renderActiveMesoHero(){
   const el=document.getElementById('active-meso-hero');
   if(!el)return;
@@ -5949,72 +5955,49 @@ function renderActiveMesoHero(){
   // with a still-open Revisit is always forced visible regardless of the cap — hiding it would
   // silently defeat the point of the catch-up window.
   const afterIdx=seqLen>1?(nextIdx+1)%seqLen:-1;
-  const visibleOrder=displayOrder.filter((e,p)=>p===half||p===half+1||getValidSkipEntry(meso,e.idx));
   const musclesLine=list=>[...new Set(list.map(id=>(getExercise(id)||{}).muscle).filter(Boolean))].join(' · ');
-  const tag=t=>'<div style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--text3);text-transform:uppercase">'+t+'</div>';
-  // last session actually trained, whatever it was, so the muscles just worked are on show
-  let last=null;
-  (state.history||[]).forEach(w=>{if((w.exercises||[]).some(e=>(e.sets||[]).some(x=>x.done))&&(!last||new Date(w.date)>new Date(last.date)))last=w;});
-  const lastHtml=last?'<div style="padding:8px 4px;border-bottom:1px solid var(--border);cursor:pointer" onclick="switchTab(\'history\')">'
-    +tag('Last \u00b7 '+new Date(last.date).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'}))
-    +'<div class="tight-name">'+escHtml(last.name||'Workout')+'</div>'
-    +'<div class="small text2">'+escHtml(musclesLine(last.exercises.filter(e=>(e.sets||[]).some(x=>x.done)).map(e=>e.exId)))+'</div></div>':'';
-  const rowsHtml=visibleOrder.map(({idx,rotNum})=>{
-    const rid=meso.routineIds[idx];
-    const r=getRoutine(rid);if(!r)return'';
-    const rirBadge=formatMesoRIRBadge(meso,rotNum);
-    const col=getRoutineColor(r);const muscat=getRoutineMuscleCategory(r);
-    const n=(r.exerciseIds||[]).length;const isNext=idx===nextIdx&&!measurementsPending;
-    const exListId='mhex-'+mesoIdx+'-'+idx;
-    const exHtml=(r.exerciseIds||[]).map(exId=>{
-      const ex=getExercise(exId);if(!ex)return'';
-      return '<div style="display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--border)">'
-        +'<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:'+(MUSCLE_COLORS[ex.muscle]||'#aaa')+';flex-shrink:0"></span>'
-        +'<span style="font-size:12px;color:var(--text2)">'+escHtml(ex.name)+'</span></div>';
-    }).join('');
-    const showBtn='<button onclick="event.stopPropagation();toggleMesoExList(\'' +exListId+ '\')" style="background:transparent;border:1px solid var(--border);border-radius:6px;color:var(--text3);font-size:10px;padding:2px 7px;cursor:pointer;flex-shrink:0">'+n+' ex</button>';
-    const restingCount=(r.exerciseIds||[]).filter(exId=>isExerciseInjured(exId)).length;
-    const restingBadge=restingCount?' <span class="tight-badge" style="background:rgba(255,71,87,0.15);color:var(--red)">\ud83e\uddbd '+restingCount+' RESTING</span>':'';
-
-    if(isNext){
-      const est=estimateRoutineTime(r.exerciseIds||[],r.id,getPredictedSetCounts(state.routines.indexOf(r)))||'—';
-      return '<div style="background:linear-gradient(90deg,var(--accent)18,var(--accent)05);border:1px solid var(--accent)44;border-radius:14px;padding:14px;margin:8px 0;cursor:pointer" onclick="openGymSetupPreview('+state.routines.indexOf(r)+')">'
-        +'<div style="display:flex;align-items:center;gap:10px">'
-        +'<div style="width:32px;height:32px;border-radius:10px;background:var(--accent);color:#0F1117;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:800;flex-shrink:0">'+(idx+1)+'</div>'
-        +'<div style="width:40px;height:40px;border-radius:12px;background:'+col+'20;display:flex;align-items:center;justify-content:center;flex-shrink:0">'+getCategoryIconSVG(muscat,20,col)+'</div>'
-        +'<div style="flex:1;min-width:0">'
-        +'<div style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--accent);text-transform:uppercase;margin-bottom:1px">'+(last&&new Date(last.date).toDateString()===new Date().toDateString()?'Up next':'Today')+'</div>'
-        +'<div class="bold" style="font-size:15px;line-height:1.2">'+escHtml(r.name)+rirBadge+restingBadge+'</div>'
-        +'<div class="small text2">'+escHtml(musclesLine(r.exerciseIds||[]))+'</div>'
-        +'<div style="display:flex;align-items:center;gap:6px;margin-top:4px">'+showBtn+'<span class="small text2">'+est+'</span></div>'
-        +'</div>'
-        +'<div style="display:flex;flex-direction:column;gap:5px;flex-shrink:0">'
-        +'<button class="btn btn-primary btn-sm" onclick="event.stopPropagation();startMesoRoutine('+mesoIdx+')" style="font-weight:800">▶ Start</button>'
-        +'<button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();skipMesoRoutine('+mesoIdx+')" style="font-size:11px;color:var(--text3)">Skip</button>'
-        +'</div></div>'
-        +(exHtml?'<div id="'+exListId+'" style="display:none;margin-top:8px;padding-top:6px;border-top:1px solid var(--accent)33">'+exHtml+'</div>':'')
-        +'</div>';
-    }
-    const skipEntry=!isNext?getValidSkipEntry(meso,idx):null;
-    if(skipEntry){
-      const skipRotNum=Math.floor(skipEntry.step/seqLen)+1;
-      const skipRirBadge=formatMesoRIRBadge(meso,skipRotNum);
-      return '<div style="display:flex;align-items:center;gap:8px;background:linear-gradient(90deg,#ff8c0014,transparent);border-bottom:1px solid var(--border);border-left:3px solid #ff8c00;padding:8px 4px 8px 7px">'
-        +'<div style="width:19px;text-align:center;font-size:11px;color:#ff8c00;font-weight:700;flex-shrink:0">'+(idx+1)+'</div>'
-        +'<div style="flex:1;min-width:0">'
-        +'<div class="tight-name">'+escHtml(r.name)+skipRirBadge+restingBadge+'</div>'
-        +'<div class="small" style="color:#ff8c00">Skipped — redo before it comes around again</div>'
-        +'</div>'
-        +'<button class="btn btn-primary btn-sm" onclick="startCatchUpSession('+mesoIdx+',\''+skipEntry.id+'\')" style="flex-shrink:0;font-weight:700">Revisit</button>'
-        +'</div>';
-    }
-    return '<div style="display:flex;align-items:center;background:transparent;border-bottom:1px solid var(--border);padding:8px 4px;cursor:pointer" onclick="openGymSetupPreview('+state.routines.indexOf(r)+')">'
-      +'<div style="width:3px;background:'+col+';align-self:stretch;border-radius:2px;margin-right:8px;flex-shrink:0"></div>'
-      +'<div style="width:28px;height:28px;border-radius:7px;background:'+col+'18;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin:0 8px">'+getCategoryIconSVG(muscat,14,col)+'</div>'
-      +'<div style="flex:1;min-width:0">'+(idx===afterIdx?tag('Next'):'')+'<div class="tight-name">'+escHtml(r.name)+rirBadge+restingBadge+'</div><div class="small text2">'+escHtml(musclesLine(r.exerciseIds||[]))+'</div></div>'
-      +'<span class="small text3" style="flex-shrink:0">'+n+' ex</span>'
-      +'</div>';
-  }).join('');
+  // A wheel: the session in the middle, half of the one before and after; arrows or a swipe roll through the cycle.
+  if(mesoReelKey!==meso.id+':'+s0){mesoReelKey=meso.id+':'+s0;mesoReelOffset=0;}
+  const wrap=o=>(((o+half)%seqLen)+seqLen)%seqLen-half;
+  const at=o=>{
+    const w=wrap(o),idx=(((nextIdx+w)%seqLen)+seqLen)%seqLen,r=getRoutine(meso.routineIds[idx]);if(!r)return null;
+    const done=(state.history||[]).filter(h=>h.routineId===r.id).map(h=>new Date(h.date)).sort((x,y)=>y-x)[0];
+    const skip=w!==0?getValidSkipEntry(meso,idx):null;
+    let label=w===0?(measurementsPending?'Up next':done&&done.toDateString()===new Date().toDateString()?'Up next':'Today'):w===1?'Next':w===-1?'Previous':w>0?'In '+w+' sessions':-w+' sessions back';
+    if(skip)label='Skipped';
+    else if(w<0&&done)label='Done '+done.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});
+    return {w,r,skip,label,rot:Math.max(1,Math.floor((s0+w)/seqLen)+1)};
+  };
+  const text=(x,now)=>'<div style="font-size:10px;font-weight:800;letter-spacing:1px;line-height:14px;text-transform:uppercase;color:var(--'+(now?'accent':'text3')+')">'+x.label+'</div>'
+    +'<div class="bold" style="font-size:'+(now?15:13)+'px;line-height:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+escHtml(x.r.name)+(now?formatMesoRIRBadge(meso,x.rot):'')+'</div>'
+    +'<div class="small text2" style="line-height:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+escHtml(musclesLine(x.r.exerciseIds||[]))+'</div>';
+  const peek=(o,above)=>{
+    const x=seqLen>1?at(o):null;if(!x)return '';
+    const fade='linear-gradient(to '+(above?'top':'bottom')+',#000 40%,transparent)';
+    return '<div onclick="mesoReelMove('+(above?-1:1)+')" style="height:30px;overflow:hidden;display:flex;flex-direction:column;justify-content:'+(above?'flex-end':'flex-start')+';opacity:.6;cursor:pointer;-webkit-mask-image:'+fade+';mask-image:'+fade+'"><div style="flex-shrink:0">'+text(x,false)+'</div></div>';
+  };
+  const cur=at(mesoReelOffset);
+  let buttons='';
+  if(cur){
+    const view='openGymSetupPreview('+state.routines.indexOf(cur.r)+')';
+    buttons=cur.w===0&&!measurementsPending
+      ?'<button class="btn btn-ghost btn-sm" onclick="skipMesoRoutine('+mesoIdx+')" style="font-size:11px;color:var(--text3);padding:2px 8px;min-height:0;border:0">Skip</button><button class="btn btn-primary btn-sm" onclick="startMesoRoutine('+mesoIdx+')" style="font-weight:800">▶ Start</button>'
+      :cur.skip?'<button class="btn btn-primary btn-sm" onclick="startCatchUpSession('+mesoIdx+',\''+cur.skip.id+'\')">Revisit</button>'
+      :'<button class="btn btn-ghost btn-sm" onclick="'+view+'">View</button>';
+    buttons='<div style="display:flex;flex-direction:column-reverse;align-items:stretch;gap:2px;flex-shrink:0">'+buttons+'</div>'; // stacked so the session name has room
+  }
+  const arrow=(d,ch,name)=>'<button type="button" aria-label="'+name+'" onclick="mesoReelMove('+d+')" style="flex:1;width:36px;background:var(--bg3);border:1px solid var(--border);border-radius:9px;color:var(--text2);font-size:11px;cursor:pointer">'+ch+'</button>';
+  // a skipped session must stay findable without rolling round to look for it
+  let skipped=null;for(let o=-half;o<seqLen-half;o++){const x=at(o);if(x&&x.skip&&x.w!==wrap(mesoReelOffset)){skipped=x;break;}}
+  const rowsHtml=!cur?'':'<div style="display:flex;gap:8px">'
+    +'<div id="meso-reel" style="flex:1;min-width:0;touch-action:none" ontouchstart="mesoReelY=event.touches[0].clientY" ontouchend="const d=mesoReelY-event.changedTouches[0].clientY;if(Math.abs(d)>30){event.preventDefault();mesoReelMove(d>0?1:-1);}">'
+    +'<div class="'+mesoReelAnim+'">'+peek(mesoReelOffset-1,true)
+    +'<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border)"><div style="flex:1;min-width:0;cursor:pointer" onclick="openGymSetupPreview('+state.routines.indexOf(cur.r)+')">'+text(cur,true)+'</div>'+buttons+'</div>'
+    +peek(mesoReelOffset+1,false)+'</div></div>'
+    +(seqLen>1?'<div style="display:flex;flex-direction:column;gap:6px;padding:4px 0">'+arrow(-1,'▲','Previous session')+arrow(1,'▼','Next session')+'</div>':'')
+    +'</div>'
+    +(skipped?'<div class="small" style="color:#ff8c00;padding:6px 2px 0;cursor:pointer" onclick="mesoReelOffset='+skipped.w+';renderActiveMesoHero()">Skipped session to revisit ›</div>':'');
+  mesoReelAnim='';
   const heroPhaseBadge=meso.phase==='deload'
     ?' <span class="tight-badge" style="background:#ff8c0022;color:#ff8c00">DELOAD</span>'
     :meso.phase==='finished'?' <span class="tight-badge" style="background:#2ed57322;color:#2ed573">COMPLETE</span>':'';
@@ -6023,7 +6006,7 @@ function renderActiveMesoHero(){
     +'<div style="font-size:11px;font-weight:700;letter-spacing:1.2px;color:var(--accent);text-transform:uppercase">'+escHtml(meso.name)+heroPhaseBadge+'</div>'
     +'<div style="font-size:11px;color:var(--text3);cursor:pointer" onclick="openMesocycleDetail('+mesoIdx+')">Manage ›</div>'
     +'</div>'
-    +'<div style="background:var(--bg2);border-radius:var(--radius);padding:8px 10px;border:1px solid var(--border);box-shadow:var(--shadow)">'+lastHtml+measurementsHtml+undoSkipHtml+rowsHtml+'</div></div>';
+    +'<div style="background:var(--bg2);border-radius:var(--radius);padding:8px 10px;border:1px solid var(--border);box-shadow:var(--shadow)">'+measurementsHtml+undoSkipHtml+rowsHtml+'</div></div>';
 }
 
 function toggleMesoReelExpand(mesoIdx){
@@ -10632,7 +10615,7 @@ function renderTodayCard(){
   const meso=document.getElementById('home-sec-meso'),auto=document.getElementById('home-sec-autoRoutine');
   if(cyc&&(cyc.routineIds||[]).length&&meso&&auto){
     meso.style.order=auto.style.order; // same slot; the cycle is earlier in the page, so it shows first
-    el.innerHTML='<button class="btn btn-ghost btn-full" style="font-size:13px" onclick="openAutoRoutineFromHome()">Auto Routine instead'+(t?' \u00b7 about '+t.mins+' min':'')+'</button>';
+    el.innerHTML='<button class="btn btn-ghost btn-full" style="font-size:12px;border:0;background:none;padding:4px;min-height:0;color:var(--text3)" onclick="openAutoRoutineFromHome()">Auto Routine instead'+(t?' \u00b7 about '+t.mins+' min':'')+'</button>';
     return;
   }
   el.innerHTML='<div style="background:var(--bg2);border:1px solid var(--border);border-radius:16px;padding:12px 14px">'
