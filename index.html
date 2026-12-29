@@ -572,7 +572,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
 .pef-next{font-weight:700;font-size:13px;padding:2px 0 4px;}
 .pef-sheet .pef-row{padding:2px 0;gap:3px!important;}
 .pef-sheet .pef-row>div:first-child{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;}
-#modal-finish .modal-actions{position:sticky;bottom:0;background:var(--bg2);padding-top:8px;}
+#modal-extend-auto-session .modal-actions,#modal-finish .modal-actions{position:sticky;bottom:0;background:var(--bg2);padding-top:8px;}
 </style>
 </head>
 <body>
@@ -684,7 +684,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       <button class="btn btn-primary flex-1" onclick="finishWorkout()">Done ✓</button>
     </div>
     <div id="extend-auto-session-row" style="display:none;margin-top:7px">
-      <button class="btn btn-ghost btn-full" onclick="openExtendAutoSessionModal()">➕ Extend Session</button>
+      <button class="btn btn-ghost btn-full" onclick="openExtendAutoSessionModal()">➕ Add more</button>
     </div>
     <div id="wa-more" style="display:none;gap:7px;margin-top:7px">
       <button class="btn btn-orange flex-1" onclick="toggleWorkoutMore(false);openSupersetModal()"><svg class="ico lead" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/></svg>Super</button>
@@ -953,7 +953,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-29.1</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-29.2</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -1277,17 +1277,18 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
 </div>
 <div class="modal-overlay" id="modal-extend-auto-session">
   <div class="modal"><div class="modal-handle"></div>
-    <div class="modal-title">Extend this session</div>
+    <div class="modal-title">Add more</div>
     <div class="modal-body">
-      <div class="small text3 mb8">Tops up toward a new total for the whole session — not just adding this number on top of what you've already done. Grows exercises already here first, then pulls in new muscles if there's still room. Enter minutes OR sets, not both.</div>
+      <div style="display:flex;gap:8px;margin-bottom:12px"><button type="button" data-scope="this" onclick="setAddScope('this')">This workout’s muscles</button><button type="button" data-scope="any" onclick="setAddScope('any')">Anything due</button></div>
       <div class="input-label">More minutes</div>
-      <input id="extend-auto-session-minutes" type="number" min="1" inputmode="numeric" placeholder="e.g. 15" oninput="document.getElementById('extend-auto-session-sets').value=''"/>
+      <input id="extend-auto-session-minutes" type="number" min="1" inputmode="numeric" placeholder="e.g. 15" oninput="document.getElementById('extend-auto-session-sets').value='';addMoreChanged()"/>
       <div class="input-label mt8">More sets</div>
-      <input id="extend-auto-session-sets" type="number" min="1" inputmode="numeric" placeholder="e.g. 6" oninput="document.getElementById('extend-auto-session-minutes').value=''"/>
+      <input id="extend-auto-session-sets" type="number" min="1" inputmode="numeric" placeholder="e.g. 6" oninput="document.getElementById('extend-auto-session-minutes').value='';addMoreChanged()"/>
+      <div id="extend-preview"></div>
     </div>
     <div class="modal-actions">
       <button class="btn btn-ghost flex-1" onclick="closeModal('modal-extend-auto-session')">Cancel</button>
-      <button class="btn btn-primary flex-1" onclick="promptExtendActiveAutoSession()">Add More</button>
+      <button class="btn btn-primary flex-1" id="extend-go" onclick="confirmAddMore()">Preview</button>
     </div>
   </div>
 </div>
@@ -10810,7 +10811,7 @@ function renderActiveWorkout(){
   });
   updateWorkoutStats();updateWorkoutEstimate();initWorkoutReorder();scheduleSaveActiveWorkoutDraft();
   const extendRow=document.getElementById('extend-auto-session-row');
-  if(extendRow)extendRow.style.display=isActiveAutoRoutineSession()?'':'none';
+  if(extendRow)extendRow.style.display=activeWorkout?'':'none';
   queueMicrotask(markCurrentSet);
 }
 
@@ -14266,13 +14267,16 @@ function appendAutoRoutineSets(exId,muscle,count){
   if(count<=0)return;
   const exData=getExercise(exId);if(!exData)return;
   let exIdx=activeWorkout.exercises.findIndex(e=>e.exId===exId);
-  if(exIdx===-1){
+  const isNew=exIdx===-1;
+  if(isNew){
     const repRange=findFallbackRepRange(exId,null)||{min:8,max:12};
     activeWorkout.exercises.push({exId,sets:[],supersetGroup:null,repRange,useRIR:true});
     exIdx=activeWorkout.exercises.length-1;
     try{autoLinkNewSessionExercise(exIdx);}catch(e){console.error('auto-link of extended exercise failed:',e);}
   }
   const ex=activeWorkout.exercises[exIdx];
+  const routine=!!activeWorkout.sourceRoutineId;
+  if(isNew&&!isActiveAutoRoutineSession()){ex.useRIR=activeWorkout.exercises.some(e=>e!==ex&&e.useRIR);ex.addedExtra=true;}
   const repRange=ex.repRange||findFallbackRepRange(exId,null)||{min:8,max:12};
   const startSi=ex.sets.length;
   const m=activeMesoContext?state.mesocycles[activeMesoContext.mesoIdx]:null;
@@ -14285,7 +14289,8 @@ function appendAutoRoutineSets(exId,muscle,count){
       s={...s,weight:target.weight,reps:target.reps,repsL:target.repsL,repsR:target.repsR};
       s.autoWeight=true;s.autoReps=true;s.autoRepsL=true;s.autoRepsR=true;
     }
-    if(rirInfo&&rirInfo.rir!=null)s.rpe=rirInfo.rir;
+    if(isActiveAutoRoutineSession()&&rirInfo&&rirInfo.rir!=null)s.rpe=rirInfo.rir;
+    if(routine)s.routineSet=false;
     ex.sets.push(s);
   }
 }
@@ -14296,14 +14301,14 @@ function appendAutoRoutineSets(exId,muscle,count){
 // already takes a picks array — same mechanism, just seeded from the real workout instead of an
 // empty build). allowExceedCap only ever arrives true from promptExtendActiveAutoSession below,
 // and only after the user has explicitly confirmed — never silently (spec §4 point 1).
-function extendActiveAutoSession(addMinutes,addSets,allowExceedCap){
-  if(!isActiveAutoRoutineSession())return{ok:false,reason:'not_auto_routine_session'};
+function extendActiveAutoSession(addMinutes,addSets,allowExceedCap,only){
+  if(!activeWorkout)return{ok:false,reason:'no_workout'};
   if((addMinutes==null||addMinutes<=0)&&(addSets==null||addSets<=0))return{ok:false,reason:'no_amount'};
   const activeSet=getAutoRoutineActiveMuscles();
   const allMuscles=Object.keys(state.volumeLandmarks||{});
   const priorityMuscles=allMuscles.filter(mu=>activeSet.has(mu));
   const otherMuscles=allMuscles.filter(mu=>!activeSet.has(mu));
-  const orderedMuscles=priorityMuscles.concat(otherMuscles);
+  const orderedMuscles=priorityMuscles.concat(otherMuscles).filter(mu=>!only||only.has(mu));
   let picks=getAutoRoutineLivePicksFromActiveWorkout();
   const originalCounts={};
   picks.forEach(p=>{originalCounts[p.exId]=p.sets;});
@@ -14325,7 +14330,7 @@ function extendActiveAutoSession(addMinutes,addSets,allowExceedCap){
   let progressed=true;
   while(metric()<budget&&progressed){
     progressed=false;
-    const musclesByRank=[...new Set(picks.map(p=>p.muscle))].sort((a,b)=>getMuscleProtectRank(picks,b)-getMuscleProtectRank(picks,a));
+    const musclesByRank=[...new Set(picks.map(p=>p.muscle))].filter(mu=>allMuscles.includes(mu)&&(!only||only.has(mu))).sort((a,b)=>getMuscleProtectRank(picks,b)-getMuscleProtectRank(picks,a));
     for(const muscle of musclesByRank){
       if(metric()>=budget)break;
       if(growMuscleOneSet(picks,muscle,activeSet,allowExceedCap))progressed=true;
@@ -14367,41 +14372,52 @@ function extendActiveAutoSession(addMinutes,addSets,allowExceedCap){
       }
     }
   }
-  const metGoal=metric()>=budget;
-  let addedAny=false;
-  picks.forEach(p=>{
-    const before=originalCounts[p.exId]||0;
-    const delta=p.sets-before;
-    if(delta>0){appendAutoRoutineSets(p.exId,p.muscle,delta);addedAny=true;}
-  });
-  if(addedAny){save();renderActiveWorkout();}
-  return{ok:true,addedAny,metGoal,newTotalSets:totalSets()};
+  const adds=picks.map(p=>({exId:p.exId,muscle:p.muscle,n:p.sets-(originalCounts[p.exId]||0)})).filter(x=>x.n>0);
+  return{ok:true,adds,metGoal:metric()>=budget};
 }
-// UI entry point: tries a normal (cap-respecting) extend first; only if that couldn't reach the
-// new ceiling does it offer the explicit "push past normal caps?" confirm (spec §4 point 1 — never
-// silent, default fill behavior always respects caps first).
-function promptExtendActiveAutoSession(){
-  if(!isActiveAutoRoutineSession())return;
-  const minInput=document.getElementById('extend-auto-session-minutes');
-  const setsInput=document.getElementById('extend-auto-session-sets');
-  const minVal=minInput?parseInt(minInput.value,10):NaN;
-  const setsVal=setsInput?parseInt(setsInput.value,10):NaN;
-  const addMinutes=(!isNaN(minVal)&&minVal>0)?minVal:null;
-  const addSets=(!isNaN(setsVal)&&setsVal>0)?setsVal:null;
-  if(!addMinutes&&!addSets){alert('Enter how many more minutes or sets you have left.');return;}
-  closeModal('modal-extend-auto-session');
-  const result=extendActiveAutoSession(addMinutes,addSets,false);
-  if(result.ok&&!result.metGoal){
-    if(confirm('Every eligible muscle is already at its own per-session cap — add more anyway, past normal caps?')){
-      extendActiveAutoSession(addMinutes,addSets,true);
-    }
-  }
-}
+let addMore=null;
 function openExtendAutoSessionModal(){
-  if(!isActiveAutoRoutineSession())return;
-  const minInput=document.getElementById('extend-auto-session-minutes');if(minInput)minInput.value='';
-  const setsInput=document.getElementById('extend-auto-session-sets');if(setsInput)setsInput.value='';
-  openModal('modal-extend-auto-session');
+  if(!activeWorkout)return;
+  addMore={scope:'this',plan:null,over:false,sore:{},here:new Set(activeWorkout.exercises.map(e=>(getExercise(e.exId)||{}).muscle).filter(Boolean))};
+  ['minutes','sets'].forEach(k=>document.getElementById('extend-auto-session-'+k).value='');
+  renderAddMore();openModal('modal-extend-auto-session');
+}
+function setAddScope(v){addMore.scope=v;addMore.plan=null;addMore.over=false;renderAddMore();}
+function addMoreChanged(){if(addMore){addMore.plan=null;addMore.over=false;renderAddMore();}}
+function previewAddMore(over){
+  const num=k=>parseInt(document.getElementById('extend-auto-session-'+k).value,10)||0;
+  const mins=num('minutes'),sets=num('sets');
+  if(mins<=0&&sets<=0){alert('Enter how many more minutes or sets you want.');return;}
+  const meso=activeMesoContext&&state.mesocycles[activeMesoContext.mesoIdx];
+  if(!addMore.plan&&meso&&meso.phase==='deload'&&!confirm('This is a deload rotation. Add more anyway?'))return;
+  addMore.over=!!over;
+  addMore.plan=extendActiveAutoSession(mins||null,sets||null,!!over,addMore.scope==='this'?addMore.here:null);
+  renderAddMore();
+}
+// Muscles rated "Still Sore" here are left out of what gets added.
+function addMoreList(){return addMore.plan?addMore.plan.adds.filter(a=>addMore.sore[a.muscle]!==3):[];}
+function setAddSore(i,v){addMore.sore[addMore.asked[i]]=v;renderAddMore();}
+function renderAddMore(){
+  document.querySelectorAll('[data-scope]').forEach(b=>b.className='btn flex-1 '+(b.dataset.scope===addMore.scope?'btn-primary':'btn-ghost'));
+  const out=document.getElementById('extend-preview'),go=document.getElementById('extend-go'),plan=addMore.plan;
+  go.textContent=plan?'Add':'Preview';
+  go.disabled=!!plan&&!addMoreList().length;
+  if(!plan){out.innerHTML='';return;}
+  const known=activeWorkout.muscleSoreness||{};
+  addMore.asked=[...new Set(plan.adds.map(a=>a.muscle))].filter(m=>!addMore.here.has(m)&&known[m]==null);
+  const labels=['Not Sore At All','Healed Early','Just Barely Healed','Still Sore'];
+  out.innerHTML=addMore.asked.map((m,i)=>'<div class="bold small mt8">How sore is your '+escHtml(m)+'?</div><div style="display:flex;gap:6px">'+labels.map((l,v)=>'<button type="button" class="btn '+((addMore.sore[m]||0)===v?'btn-primary':'btn-ghost')+' flex-1" style="min-height:44px;font-size:10px;padding:4px" onclick="setAddSore('+i+','+v+')">'+l+'</button>').join('')+'</div>').join('')
+    +'<div class="input-label mt16">Will add</div>'
+    +(addMoreList().map(a=>'<div style="padding:5px 0"><b>+'+a.n+' set'+(a.n>1?'s':'')+'</b> '+escHtml(getExercise(a.exId).name)+(activeWorkout.exercises.some(e=>e.exId===a.exId)?'':' <span class="small" style="color:var(--green)">new</span>')+'</div>').join('')||'<div class="small text2">Nothing to add.</div>')
+    +(!plan.metGoal&&!addMore.over?'<div class="small text2 mt8">You\u2019re at your per-session limits, so this is less than you asked for.</div><button type="button" class="btn btn-ghost btn-full mt8" onclick="previewAddMore(true)">Go past my limits</button>':'');
+}
+function confirmAddMore(){
+  if(!addMore.plan){previewAddMore(false);return;}
+  const list=addMoreList();
+  activeWorkout.muscleSoreness=activeWorkout.muscleSoreness||{};
+  addMore.asked.forEach(m=>activeWorkout.muscleSoreness[m]=addMore.sore[m]||0);
+  list.forEach(a=>appendAutoRoutineSets(a.exId,a.muscle,a.n));
+  closeModal('modal-extend-auto-session');save();renderActiveWorkout();saveActiveWorkoutDraft();updateWorkoutEstimate();
 }
 // Auto Routine exercise pool (2026-08-21, user's explicit request — "an array of exercises... 
 // selected by me that it can choose from"): a curated list, separate from what's in any fixed
@@ -17810,6 +17826,7 @@ function reallyFinishWorkout(){
   const skipped=activeWorkout.exercises.filter(e=>!e.sets.some(x=>x.done)).length;
   let ahead='';try{ahead=getFinishAheadHtml();}catch(e){console.error('finish look-ahead failed:',e);}
   document.getElementById('finish-summary').innerHTML=highlights+ahead
+    +'<button type="button" class="btn btn-ghost btn-full" style="margin-bottom:12px;min-height:44px" onclick="closeModal(\'modal-finish\');openExtendAutoSessionModal()">➕ Add exercises for me</button>'
     +'<div class="summary-stat"><span>Duration</span><span class="summary-val">'+m+':'+String(s).padStart(2,'0')+'</span></div>'
     +'<div class="summary-stat"><span>Total Volume</span><span class="summary-val">'+vol.toFixed(0)+' kg</span></div>'
     +'<div class="summary-stat"><span>Sets</span><span class="summary-val">'+sets+'</span></div>'
@@ -17819,7 +17836,7 @@ function reallyFinishWorkout(){
     +'<div class="mt12">'+exLines+(skipped?'<div class="small text3">'+skipped+' exercise'+(skipped>1?'s':'')+' not done</div>':'')+'</div>';
   // Build clean save options
   const src=activeWorkout.sourceRoutineId?getRoutine(activeWorkout.sourceRoutineId):null;
-  const curIds=activeWorkout.exercises.map(e=>e.exId);
+  const curIds=activeWorkout.exercises.filter(e=>!e.addedExtra).map(e=>e.exId);
   const origIds=activeWorkout.originalExerciseIds||[];
   const added=curIds.filter(id=>!origIds.includes(id));
   const removed=origIds.filter(id=>!curIds.includes(id));
@@ -17916,7 +17933,7 @@ function confirmFinishWorkout(){
 
   if(mode==='overwrite'&&activeWorkout.sourceRoutineId){
     const src=getRoutine(activeWorkout.sourceRoutineId);
-    if(src){src.exerciseIds=ids;src.supersetGroups=supersetData;src.repRanges=repRangesOut;src.rirModes=rirModesOut;}
+    if(src){const keep=activeWorkout.exercises.filter(e=>!e.addedExtra);src.exerciseIds=keep.map(e=>e.exId);src.supersetGroups=keep.map(e=>e.supersetGroup);src.repRanges=repRangesOut;src.rirModes=rirModesOut;}
   } else if(mode==='new'){
     const inp=document.getElementById('finish-new-routine-name-input');
     const rn=(inp?inp.value.trim():'')||name;
