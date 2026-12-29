@@ -953,7 +953,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-29.2</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-29.3</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -2523,11 +2523,17 @@ function save(){
     localStorage.setItem('forge_v4',JSON.stringify(state));
     if(saveIsFailing)hideSaveErrorBanner();
     try{queueNtfySync();}catch(_e){}
+    return true;
   }catch(e){
     console.error('FORGE save failed:',e);
     showSaveErrorBanner();
+    return false;
   }
 }
+window.addEventListener('storage',e=>{ // another open copy saved: take its data so ours doesn't overwrite it
+  if(e.key!=='forge_v4'||!e.newValue)return;
+  try{state={...state,...JSON.parse(e.newValue)};invalidatePRCache();}catch(_e){}
+});
 // One-time data migrations, keyed off state.schemaVersion. Each block runs only for saves
 // created before that version, then bumps the version so it never re-runs.
 function runMigrations(){
@@ -2630,6 +2636,7 @@ function load(){
         keys.sort();while(keys.length>5)localStorage.removeItem(keys.shift());
       }catch(e2){console.error('FORGE: could not back up the corrupted string:',e2);}
       state.dataLoadCorrupted=true;
+      localStorage.removeItem('forge_last_sync');
     }
   }
   // Purge old hardcoded exercises (IDs like e1, ex2, ebi3 etc.) — replaced by new catalogue system
@@ -10162,6 +10169,7 @@ function buildRoutineSeedPlan(routineIdx,commit){
   return{r,activeMeso,mesoRIRInfo,volSuggestions,addSetExIds,exercises,mesoNote,grantedPhaseBCredits,grantedVolumeProgress,activeMesoId:activeMeso?activeMeso.id:null};
 }
 function startRoutineWorkout(i,sorenessScores,volumeMode,efficientVolumeOn,asWritten){
+  if(pausedGuard())return;
   volumeMode=asWritten?'plain':(volumeMode||'extra'); // other direct entry points (meso quick-start, Revisit, Routine Detail Start) bypass the picker — default preserves today's existing always-auto-add behavior for them
   // BUG FIX: set BEFORE buildRoutineSeedPlan (which computes every set's target via getSetTarget)
   // so soreness-based weight capping actually sees this session's real scores instead of nothing —
@@ -10275,26 +10283,25 @@ function startRoutineWorkout(i,sorenessScores,volumeMode,efficientVolumeOn,asWri
   if(activeWorkout)renderActiveWorkout();
 }
 function startEmptyWorkout(){beginWorkout('Workout',[],null,[]);}
-function beginWorkout(name,exercises,srcId,origIds){
-  const existingDraft=getSavedDraft();
-  if(existingDraft){
-    // There's only one saved-draft slot — starting a new workout now would silently overwrite
-    // (and lose) whatever's paused the next time this new one autosaves, with NO history entry
-    // and NO mesocycle credit for whatever was already logged. Make the safe option (go resume
-    // and properly finish it) the default/primary action, and discarding it entirely an explicit,
-    // clearly-labeled secondary choice — not the only option.
-    const pw=existingDraft.activeWorkout;
-    const doneCount=(pw.exercises||[]).reduce((n,e)=>n+(e.sets||[]).filter(s=>s.done).length,0);
-    const totalCount=(pw.exercises||[]).reduce((n,e)=>n+(e.sets||[]).length,0);
-    const pausedLbl=timeAgoFromMs(existingDraft.savedAt);
-    forgeConfirm(
-      'Paused Workout In Progress',
-      'You have a paused workout ("'+(pw.name||'Workout')+'")'+(pausedLbl?', paused '+pausedLbl:'')+', with '+doneCount+' of '+totalCount+' sets logged. Starting a new workout now won\'t save it to history or count toward your mesocycle. Resume it first to finish (or discard) it properly, or discard it now to start fresh.',
-      ()=>resumeSavedDraft(existingDraft),
-      {okLabel:'Resume It First',cancelLabel:'Discard & Start New',danger:false,onCancel:()=>{localStorage.removeItem('forge_active_draft');reallyBeginWorkout(name,exercises,srcId,origIds);}}
-    );
-    return;
+function pausedGuard(retry){
+  const d=activeWorkout?null:getSavedDraft();
+  if(!d)return false;
+  document.getElementById('modal-confirm').style.zIndex=999;
+  forgeConfirm('Paused Workout In Progress','Resume "'+(d.activeWorkout.name||'Workout')+'" to finish it, or discard it from Home before starting another.',
+    ()=>{closeModal('modal-auto-session');resumeSavedDraft(d);},{okLabel:'Resume It',cancelLabel:'Cancel',danger:false});
+  return true;
+}
+function dropDraft(){ // discard a paused workout and undo the progress it was granted
+  const d=getSavedDraft();
+  if(d&&!activeWorkout){
+    const ctx=activeMesoContext;activeWorkout=d.activeWorkout;activeMesoContext=d.activeMesoContext||null;
+    try{revertGrantedPhaseBCredits();revertGrantedAutoRoutineProgress();save();}catch(e){console.error(e);}
+    activeWorkout=null;activeMesoContext=ctx;
   }
+  localStorage.removeItem('forge_active_draft');renderPausedWorkoutBanner();
+}
+function beginWorkout(name,exercises,srcId,origIds){
+  if(pausedGuard(()=>{}))return;
   reallyBeginWorkout(name,exercises,srcId,origIds);
 }
 // Keeps the screen from auto-locking while a workout is active — otherwise the phone locking
@@ -10335,7 +10342,9 @@ function saveActiveWorkoutDraft(){
   try{
     if(activeWorkout){
       const notesEl=document.getElementById('workout-notes');if(notesEl)activeWorkout.notes=notesEl.value; // otherwise only copied across when the workout is finished
-      localStorage.setItem('forge_active_draft',JSON.stringify({activeWorkout,activeMesoContext,savedAt:Date.now()}));
+      if(activeMesoContext&&!activeMesoContext.mesoId)activeMesoContext.mesoId=state.mesocycles[activeMesoContext.mesoIdx]?.id;
+      const rest=restTimer&&!restCountUp?{end:restEndTime,label:restLabelBase}:null;
+      localStorage.setItem('forge_active_draft',JSON.stringify({activeWorkout,activeMesoContext,rest,savedAt:Date.now()}));
     }else{
       localStorage.removeItem('forge_active_draft');
     }
@@ -10462,6 +10471,8 @@ function closeSetKeypad(){
   }
 }
 function kpWrite(v){
+  const km=/^set-row-(\d+)-(\d+)$/.exec(kpInput.closest('tr').id||'');
+  if(km&&!kpIsEffort(kpInput)&&activeWorkout)activeWorkout.exercises[+km[1]].sets[+km[2]].typed=true;
   kpBuf=v;kpInput.value=v.replace(/\.$/,'');
   kpInput.dispatchEvent(new Event(kpIsEffort(kpInput)?'input':'change',{bubbles:true})); // the effort box listens for 'input'
 }
@@ -10675,7 +10686,7 @@ function checkForWorkoutDraft(){
     'Resume Unfinished Workout?',
     'It looks like a workout ("'+(draft.activeWorkout.name||'Workout')+'") didn\'t get finished last time — probably the app closed mid-session, or you paused it. Resume where you left off, or discard it.',
     ()=>resumeSavedDraft(draft),
-    {okLabel:'Resume',cancelLabel:'Discard',danger:false,onCancel:()=>{localStorage.removeItem('forge_active_draft');renderPausedWorkoutBanner();}}
+    {okLabel:'Resume',cancelLabel:'Not now',danger:false,onCancel:renderPausedWorkoutBanner}
   );
 }
 // Reads and validates the saved draft without side effects (used by both the boot popup and the
@@ -10700,6 +10711,11 @@ function resumeSavedDraft(draft){
   try{
     activeWorkout=draft.activeWorkout;
     activeMesoContext=draft.activeMesoContext||null;
+    if(activeMesoContext&&activeMesoContext.mesoId){
+      const mi=state.mesocycles.findIndex(m=>m.id===activeMesoContext.mesoId);
+      if(mi<0)activeMesoContext=null;else activeMesoContext.mesoIdx=mi;
+    }
+    if(draft.rest&&draft.rest.end>Date.now())startRestTimer(Math.round((draft.rest.end-Date.now())/1000),draft.rest.label);
     // Restore the elapsed-time base so the workout clock doesn't jump back to 0.
     if(!activeWorkout.startTime)activeWorkout.startTime=Date.now();
     // 2026-12-20: time away (Pause for later, app closed) is not training time - remembered so the saved session can report active time separately from the wall-clock duration.
@@ -10779,10 +10795,7 @@ function renderGoogleSyncBanner(){
     +'</div>';
 }
 function discardPausedWorkoutFromHome(){
-  forgeConfirm('Discard Paused Workout?','Everything logged in that session will be lost. This cannot be undone.',()=>{
-    localStorage.removeItem('forge_active_draft');
-    renderPausedWorkoutBanner();
-  });
+  forgeConfirm('Discard Paused Workout?','Everything logged in that session will be lost. This cannot be undone.',dropDraft);
 }
 function renderActiveWorkout(){
   queueMicrotask(syncPefSheet);
@@ -11468,6 +11481,7 @@ function setPEFScore(exIdx,field,value){
     setTimeout(()=>{if(activeWorkout===w&&!w.exercises[exIdx].feedback&&pefPanelOpenIdxs.has(exIdx))savePEFeedback(exIdx);},450);
 }
 function renderPEFPanel(exIdx){
+  if(!activeWorkout)return;
   const panel=document.getElementById('pef-panel-'+exIdx);if(!panel)return;
   const d=pefDraft[exIdx]||{pump:null,challenge:null,jointPain:null};
   const rowsEl=panel.querySelector('.pef-rows');if(!rowsEl)return;
@@ -11771,7 +11785,9 @@ function confirmExerciseSwitch(newExId){
 function performExerciseSwitch(exIdx,newExId){
   const ex=activeWorkout.exercises[exIdx];if(!ex)return;
   const newExData=getExercise(newExId);if(!newExData)return;
-  const setCount=(ex.sets||[]).length||1;
+  const done=(ex.sets||[]).filter(x=>x.done);
+  const setCount=Math.max(1,(ex.sets||[]).length-done.length);
+  const original=JSON.parse(JSON.stringify(ex));
   const repRange=ex.repRange;
   const useRIR=ex.useRIR;
   const sets=[];
@@ -11795,8 +11811,9 @@ function performExerciseSwitch(exIdx,newExId){
   // "Switched from <old> · Undo" line until the first set of the new exercise is ticked, the toast lasts 10s, and the pool question is a
   // button ON the toast ("Swap in pool too") instead of a pop-up. The original entry is kept on the new one (switchedFrom) so undo restores
   // it exactly; if the pool was changed too, undo puts the pool back.
-  const sw={entry:JSON.parse(JSON.stringify(ex)),name:oldName,poolBefore:null};
+  const sw={entry:original,name:oldName,poolBefore:null};
   activeWorkout.exercises[exIdx]={exId:newExId,sets,supersetGroup:ex.supersetGroup,repRange,useRIR,switchedFrom:sw};
+  if(done.length){ex.sets=done;ex.addedExtra=true;sw.kept=ex;activeWorkout.exercises.splice(exIdx,0,ex);exIdx++;pefPanelOpenIdxs.clear();pefDraft={};}
   pefPanelOpenIdxs.delete(exIdx);delete pefDraft[exIdx]; // stale feedback state belonged to the old exercise
   renderActiveWorkout();updateWorkoutEstimate();
   const canSwapPool=isActiveAutoRoutineSession()&&Array.isArray(state.autoRoutinePool)&&state.autoRoutinePool.includes(ex.exId);
@@ -11821,6 +11838,8 @@ function undoExerciseSwitch(ref){
   if(!cur||!cur.switchedFrom)return;
   const sw=cur.switchedFrom;
   activeWorkout.exercises[idx]=sw.entry;
+  const k=sw.kept?activeWorkout.exercises.indexOf(sw.kept):-1;
+  if(k>=0)activeWorkout.exercises.splice(k,1);
   if(sw.poolBefore){state.autoRoutinePool=sw.poolBefore.slice();save();}
   pefPanelOpenIdxs.clear();pefDraft={};
   renderActiveWorkout();updateWorkoutEstimate();
@@ -14152,6 +14171,7 @@ function reorderForSupersetAdjacency(exercises){
 // for tagging the resulting workout's meso context; volume progress now always advances via
 // Auto Routine's own standing tracker (advanceAutoRoutineMuscleProgress), never the meso's.
 function launchAutoSessionWithPicks(mesoIdx,picks,sorenessScores){
+  if(pausedGuard())return;
   // Commit the pull-forward fairness credit this session earned (see buildAutoSession's note): only now,
   // because the session is really starting.
   try{
@@ -15263,6 +15283,7 @@ function tidySet(set){
   set.flagKey=key;
 }
 function renderSets(exIdx){
+  if(!activeWorkout||!activeWorkout.exercises[exIdx])return;
   activeWorkout.exercises[exIdx].sets.forEach(tidySet);
   const ex=activeWorkout.exercises[exIdx];
   const exData=getExercise(ex.exId)||{bw:'no'};
@@ -15505,6 +15526,7 @@ function updateSet(exIdx,setIdx,field,value,inputEl){
   let v=parseFloat(value)||0;
   if(v<0){v=0;if(inputEl)inputEl.value=0;}
   const set=activeWorkout.exercises[exIdx].sets[setIdx];
+  if(field.startsWith('reps'))v=Math.round(v);
   set[field]=v;
   // This field is now genuinely user-entered, not just an app guess — never let a later
   // live-anchor refresh (see renderSets) touch it again, whatever it started out as.
@@ -15719,6 +15741,8 @@ function toggleSetDone(exIdx,setIdx){
       rpeInput.style.color=useRIRc?(v<=1?'#ff4757':v<=3?'#ff8c00':'#2ed573'):(v<=5?'#2ed573':v<=7?'#ff8c00':'#ff4757');
     }
   }
+  if(set.done&&set.doneAt&&Date.now()-set.doneAt<600)return;
+  if(!set.done&&(set.weight>500||set.reps>200)&&!confirm('Log '+set.weight+' kg x '+set.reps+' reps?'))return;
   set.done=!set.done;
   if(set.done){maybeAutoFinish();lastDoneSet=set;}
   if(set.done)set.doneAt=Date.now();else{delete set.doneAt;delete set.restTarget;delete set.restKind;} // 2026-12-20: every completed set is time-stamped (feeds the CSV timings)
@@ -15783,7 +15807,10 @@ function toggleSetDone(exIdx,setIdx){
 function addExerciseToWorkout(exId){
   if(!activeWorkout)return;
   const prev=getLastSets(exId,activeWorkout.sourceRoutineId);
-  const sets=prev.length?prev.map(s=>({...s,done:false})):[newSet()];
+  const uni=!!(getExercise(exId)||{}).uni;
+  const sets=prev.length?prev.map(p=>({type:p.type||'normal',weight:0,reps:0,...(uni?{repsL:0,repsR:0}:{}),rpe:null,done:false,
+    prevWeight:p.weight||0,prevReps:p.reps||0,prevRepsL:p.repsL||0,prevRepsR:p.repsR||0,prevRpe:p.rpe,
+    ...(p.myoBursts?{myoBursts:p.myoBursts.map(b=>({...b,done:false}))}:{})})):[newSet()];
   activeWorkout.exercises.push({exId,sets,supersetGroup:null,repRange:null,useRIR:false});
   try{autoLinkNewSessionExercise(activeWorkout.exercises.length-1);}catch(e){console.error('auto-link of added exercise failed:',e);}
   renderActiveWorkout();
@@ -17867,6 +17894,13 @@ function confirmFinishWorkout(){
   const mode=selectedRadio?selectedRadio.value:'none';
 
   // Fill any unfilled sets with prev values before saving
+  const all=activeWorkout.exercises.flatMap(e=>e.sets);
+  const loose=all.filter(x=>x.typed&&!x.done);
+  if(loose.length&&confirm(loose.length+' set(s) typed but not ticked. OK = count them as done. Cancel = leave them out.')){
+    loose.forEach(x=>{x.weight=x.weight||x.prevWeight||0;x.reps=x.reps||x.prevReps||0;x.done=true;x.doneAt=Date.now();});
+  }
+  if(all.length&&!all.some(x=>x.done)&&!confirm('No sets are ticked, so nothing will go to history. Discard this workout?'))return;
+
   const cleanExercises=activeWorkout.exercises.map(ex=>{
     const exData=getExercise(ex.exId)||{};
     const isUni=!!exData.uni;
@@ -17912,7 +17946,13 @@ function confirmFinishWorkout(){
       mesoProgress,
       muscleSoreness:activeWorkout.muscleSoreness||{},
       sorenessImpact:activeWorkout.sorenessImpact||{}};
+    const first=Math.min(...cleanExercises.flatMap(e=>e.sets.filter(x=>x.done&&x.doneAt).map(x=>x.doneAt)));
+    if(isFinite(first))workout.date=new Date(first).toISOString(); // past midnight stays on the training day
     state.history.unshift(workout);invalidatePRCache();
+    if(!save()){
+      state.history.shift();invalidatePRCache();flushWorkoutDraft();
+      alert('NOT saved: storage is full or blocked. Keep the app open, free some space, then tap Save again.');return;
+    }
     try{clearPlannedSetCounts(workout);}catch(e){console.error('clearPlannedSetCounts failed:',e);}
   }else{
     // Nothing was actually done this session even though it wasn't explicitly discarded (e.g.
@@ -18153,6 +18193,7 @@ function endWorkout(){
   releaseWakeLock();
   if(draftSaveDebounceTimer){clearTimeout(draftSaveDebounceTimer);draftSaveDebounceTimer=null;}
   activeWorkout=null;
+  dismissUndoToast();
   localStorage.removeItem('forge_active_draft');
   if(workoutTimer){clearInterval(workoutTimer);workoutTimer=null;}
   try{
@@ -19190,6 +19231,7 @@ function saveHistoryEdit(){
     const val=field==='weight'?parseFloat(inp.value):parseInt(inp.value,10);
     if(val>=0)set[field]=val;
   });
+  w.exercises.forEach(e=>e.sets.forEach(x=>{if(x.repsL!=null||x.repsR!=null)x.reps=(x.repsL||0)+(x.repsR||0);}));
   invalidatePRCache();
   window.__paceCache=null; // see the comment above enterHistoryEditMode — the one cache this can't self-invalidate
   save();
@@ -19239,7 +19281,7 @@ function drawHistoryTrendSparkline(canvasId,exId,cutoffDate){
 //   SupersetMin      = the same but for a whole superset group, shown on each member - supersets interleave, so their time can't be split per exercise.
 //   SlotSets         = completed sets in that exercise / superset (ExerciseMin or SupersetMin divided by this is the time per set).
 //   RestTarget/RestKind = the rest the timer was set to after this set (kind 'between' = the stopwatch between superset exercises, no target).
-const FORGE_BUILD='2026-12-20.2'; // written into every backup / routines export so a file says which build made it
+const FORGE_BUILD='2026-12-29.3'; // written into every backup / routines export so a file says which build made it
 // IsWarmup flags warm-up sets; WorkingSetNo counts only working sets (warm-ups blank), so "Set" (which counts every set) is not the only numbering.
 function csvWarmupCols(ex,i){
   const sets=ex.sets||[],s=sets[i],warm=!!(s&&s.type==='warmup');
@@ -20471,7 +20513,7 @@ function saveVolumeLandmark(muscle,field,v){
   state.volumeLandmarks[muscle][field]=isNaN(n)||n<0?state.volumeLandmarks[muscle][field]:n;
   save();
 }
-function resetAllData(){if(confirm('Reset ALL data? Cannot be undone.')){localStorage.removeItem('forge_v4');localStorage.removeItem('forge_v3');location.reload();}}
+function resetAllData(){if(confirm('Reset ALL data? Cannot be undone.')){localStorage.removeItem('forge_v4');localStorage.removeItem('forge_v3');localStorage.removeItem('forge_last_sync');location.reload();}}
 
 // ── RESET TO DEFAULTS (per-section + global) ──
 // Only touches the specific tunable settings named — never routines, history, mesocycles, etc.
@@ -20544,6 +20586,13 @@ function renderBackupWarning(){
     +'<div style="display:flex;gap:8px"><button class="btn btn-primary btn-sm flex-1" onclick="exportBackup()">Save backup file</button>'
     +'<button class="btn btn-ghost btn-sm" aria-label="Hide for 3 days" onclick="localStorage.setItem(\'forge_backup_snooze\',new Date().toISOString());renderBackupWarning()">\u2715</button></div></div>':'';
 }
+function replaceState(data){
+  const old=state;
+  try{localStorage.setItem('forge_pre_restore',JSON.stringify(old));}catch(_e){}
+  state=data;
+  if(save())return true;
+  state=old;return false;
+}
 function importBackup(file){
   if(!file)return;
   const reader=new FileReader();
@@ -20555,8 +20604,7 @@ function importBackup(file){
       if(!data.exercises||!data.routines||!Array.isArray(data.history)){alert('This doesn\'t look like a valid FORGE backup file.');return;}
       if(!confirm('This will replace ALL current data with the backup. Continue?'))return;
       delete data.exportMeta;
-      state=data;
-      save();
+      if(!replaceState(data)){alert('Could not save the restore. Your data is unchanged.');return;}
       location.reload();
     }catch(err){
       alert('Could not read backup file: '+err.message);
@@ -20873,13 +20921,19 @@ function setSyncButtonsBusy(busy){
   if(b)b.disabled=busy;
   if(r)r.disabled=busy;
 }
-async function syncToDrive(){
+async function syncToDrive(auto){
   if(!gAccessToken){alert('Please sign in with Google first.');return;}
   const statusEl=document.getElementById('sync-status-text');
   setSyncButtonsBusy(true);
   statusEl.innerHTML='<span class="spinner"></span>Backing up...';
   try{
-    if(!gDriveFileId)await findDriveBackupFile();
+    const remote=await findDriveBackupFile();
+    const last=Date.parse(localStorage.getItem('forge_last_sync')||'')||0;
+    if(remote&&(Date.parse(remote.modifiedTime)>last||!(state.history||[]).length)){
+      if(auto||!confirm('The Drive backup is newer than this device last saw, or this device has no history. Overwrite it anyway?')){
+        statusEl.textContent='Not backed up: the Drive copy was kept. Restore it, or tap Backup to decide.';return;
+      }
+    }
     const metadata={name:DRIVE_FILENAME,mimeType:'application/json'};
     const boundary='forge_boundary_'+uid();
     const body=
@@ -20892,8 +20946,8 @@ async function syncToDrive(){
       '--'+boundary+'--';
 
     const url=gDriveFileId
-      ?'https://www.googleapis.com/upload/drive/v3/files/'+gDriveFileId+'?uploadType=multipart'
-      :'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
+      ?'https://www.googleapis.com/upload/drive/v3/files/'+gDriveFileId+'?uploadType=multipart&fields=id,modifiedTime'
+      :'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,modifiedTime';
     const method=gDriveFileId?'PATCH':'POST';
 
     const r=await fetch(url,{
@@ -20904,7 +20958,7 @@ async function syncToDrive(){
     if(!r.ok)throw new Error('Upload failed: '+r.status);
     const result=await r.json();
     gDriveFileId=result.id;
-    const now=new Date().toISOString();
+    const now=result.modifiedTime||new Date().toISOString();
     localStorage.setItem('forge_last_sync',now);
     document.getElementById('sync-last-synced').textContent='Last synced: '+new Date(now).toLocaleString();
     statusEl.textContent='✓ Backed up to Google Drive successfully.';
@@ -20931,9 +20985,10 @@ async function syncFromDrive(){
     });
     if(!r.ok)throw new Error('Download failed: '+r.status);
     const data=await r.json();
-    state=data;save();
+    if(!data||!Array.isArray(data.history)||!data.exercises||!data.routines)throw new Error('Backup file is not valid');
+    if(!replaceState(data))throw new Error('Could not save on this device');
     const now=new Date().toISOString();
-    localStorage.setItem('forge_last_sync',now);
+    localStorage.setItem('forge_last_sync',file.modifiedTime);
     statusEl.textContent='✓ Restored from Google Drive. Reloading...';
     setTimeout(()=>location.reload(),800);
     return;
@@ -20982,7 +21037,7 @@ function toggleAutoSync(checked){
 // Called from confirmFinishWorkout if auto-sync is enabled
 function maybeAutoSync(){
   if(gAccessToken&&localStorage.getItem('forge_auto_sync')==='1'){
-    syncToDrive();
+    syncToDrive(true);
   }
 }
 
