@@ -561,6 +561,18 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
 .mc-row.mc-idle{opacity:0.5;}
 .mc-wk{font-size:10px;text-align:center;white-space:nowrap;}
 @media (max-width:380px){.mc-wk{font-size:9px;letter-spacing:-0.2px;}}
+/* 2026-12-29: gym usability */
+.prev-cell{font-size:12px;color:var(--text2);min-width:44px;}
+.cur-row .prev-cell{color:var(--text);font-size:13px;}
+.set-type-btn{position:relative;overflow:visible;}
+.set-type-btn::after{content:'';position:absolute;inset:-13px -4px;}
+.exercise-card div:has(>.more-open){flex-wrap:wrap;}
+.exercise-card .more-open{flex-basis:100%;flex-wrap:wrap;justify-content:flex-end;}
+#timer-bar button,.exercise-card button.btn-sm:not(.set-type-btn){min-height:44px;min-width:44px;}
+.pef-next{font-weight:700;font-size:13px;padding:2px 0 4px;}
+.pef-sheet .pef-row{padding:2px 0;gap:3px!important;}
+.pef-sheet .pef-row>div:first-child{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;}
+#modal-finish .modal-actions{position:sticky;bottom:0;background:var(--bg2);padding-top:8px;}
 </style>
 </head>
 <body>
@@ -941,7 +953,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-27.11</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-29.1</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -3394,6 +3406,7 @@ function newSet(pw=0,pr=0){return{type:'normal',weight:pw||0,reps:pr||0,rpe:null
 // "best reps ever" informationally \u2014 this only changes what's allowed to trigger the toast/highlight.
 function checkSetForPR(exId,weight,reps){
   const pr=getPR(exId);
+  if(!(pr.weight>0||pr.orm>0))return false;
   return weight>pr.weight||calcORM(weight,reps)>pr.orm;
 }
 function showPRToast(name){
@@ -10452,10 +10465,9 @@ function kpWrite(v){
   kpInput.dispatchEvent(new Event(kpIsEffort(kpInput)?'input':'change',{bubbles:true})); // the effort box listens for 'input'
 }
 function kpStep(){
-  if(kpIsEffort(kpInput))return 1;
-  if(!kpInput.dataset.dec)return 1;
-  const card=kpInput.closest('.exercise-card'),t=card?[...card.querySelectorAll('.exercise-name,.exercise-meta')].map(e=>e.textContent).join(' '):''; // not the whole card: its setup hint mentions "cable"
-  return /dumbbell/i.test(t)?2:/cable/i.test(t)?5:2.5;
+  if(kpIsEffort(kpInput)||!kpInput.dataset.dec)return 1;
+  const m=/^set-row-(\d+)-/.exec(kpInput.closest('tr').id||''),e=m&&activeWorkout&&activeWorkout.exercises[+m[1]];
+  return (e&&getEquipmentIncrement(getExercise(e.exId)||{}))||2.5;
 }
 function kpPress(k){
   if(!kpInput||!kpInput.isConnected){closeSetKeypad();return;}
@@ -11213,7 +11225,7 @@ function getEquipmentIncrement(exData){
   if(PLATE_LOADED_EQUIPMENT.includes(eq)){
     const avail=Object.keys(state.plates||{}).map(k=>parseFloat(k)).filter(k=>!isNaN(k)&&state.plates[k]>0);
     if(avail.length)return Math.round(Math.min(...avail)*2*100)/100;
-    return 0.5;
+    return 2.5;
   }
   if(eq==='Bodyweight')return 0;
   const inc=state.progressionIncrements||{};
@@ -11329,7 +11341,7 @@ function suggestNextLoad(exId,workoutEx,routineId){
   }else if(rpeEq!=null&&rpeEq>=9){
     tip='Match '+(w?w+'kg \u00d7 ':'')+r+' reps, or rest a bit longer first';
   }else{
-    tip=inc?('Try '+(Math.round((w+inc/2)*100)/100)+'kg \u00d7 '+r+', or '+w+'kg \u00d7 '+(r+1)):('Try '+(r+1)+' reps');
+    tip='Try '+(w?w+'kg \u00d7 '+(r+1):(r+1)+' reps');
   }
   return {text:tip,w,r:rDisplay,effortLbl,setIdx:targetIdx,isLive:anchorIsLive};
 }
@@ -11458,7 +11470,10 @@ function renderPEFPanel(exIdx){
   const panel=document.getElementById('pef-panel-'+exIdx);if(!panel)return;
   const d=pefDraft[exIdx]||{pump:null,challenge:null,jointPain:null};
   const rowsEl=panel.querySelector('.pef-rows');if(!rowsEl)return;
-  rowsEl.innerHTML=PEF_FIELDS.map(f=>{
+  const nx=activeWorkout.exercises.find(e=>e.sets.some(x=>!x.done)),ns=nx&&nx.sets.find(x=>!x.done);
+  const nw=ns&&(ns.weight||ns.prevWeight),nr=ns&&(ns.reps||ns.prevReps);
+  const nextHtml=nx?'<div class="pef-next">Next: '+escHtml((getExercise(nx.exId)||{}).name||'')+(nr?' \u00b7 '+(nw?nw+'kg \u00d7 ':'')+nr+(nw?'':' reps'):'')+'</div>':'';
+  rowsEl.innerHTML=nextHtml+PEF_FIELDS.map(f=>{
     const steps=f.max!=null?f.max:2;
     const opts=[];for(let s=0;s<=steps;s++)opts.push(s);
     if(f.optLabels){
@@ -11695,7 +11710,8 @@ function rankCandidatesForMuscle(muscle,excludeExId){
 }
 function getSwitchExerciseCandidates(exId){
   const original=getExercise(exId);if(!original||!original.muscle)return[];
-  return rankCandidatesForMuscle(original.muscle,exId);
+  const inUse=new Set(activeWorkout.exercises.map(e=>e.exId));
+  return rankCandidatesForMuscle(original.muscle,exId).filter(c=>!inUse.has(c.exId));
 }
 let switchExerciseExIdx=null;
 function openSwitchExerciseModal(exIdx){
@@ -11725,7 +11741,19 @@ function openSwitchExerciseModal(exIdx){
         +'<div class="small text3">'+escHtml(inPoolTag+reason+painNote)+'</div></div>';
     }).join('');
   }
+  addSwitchLibrary(list,ex.exId,candidates.map(c=>c.exId));
   openModal('modal-switch-exercise');
+}
+function addSwitchLibrary(list,exId,shown){
+  const mu=(getExercise(exId)||{}).muscle,skip=new Set([...shown,...activeWorkout.exercises.map(e=>e.exId)]);
+  const rest=state.exercises.filter(e=>!skip.has(e.id)&&!e.hidden);
+  const box=document.createElement('div');
+  box.innerHTML='<input placeholder="Search all exercises" aria-label="Search all exercises" style="margin:12px 0 4px;min-height:44px"><div></div>';
+  const inp=box.firstChild,out=box.lastChild;
+  const draw=()=>{const q=inp.value.trim().toLowerCase();
+    out.innerHTML=rest.filter(e=>q?e.name.toLowerCase().includes(q):e.muscle===mu).slice(0,25).map(e=>'<div class="r-dropdown-item" data-id="'+escHtml(e.id)+'" style="display:block;padding:12px 4px"><div class="bold">'+escHtml(e.name)+'</div><div class="small text3">'+escHtml(e.muscle||'')+'</div></div>').join('');};
+  out.onclick=ev=>{const d=ev.target.closest('[data-id]');if(d)confirmExerciseSwitch(d.dataset.id);};
+  inp.oninput=draw;draw();list.appendChild(box);
 }
 function confirmExerciseSwitch(newExId){
   const exIdx=switchExerciseExIdx;
@@ -15177,8 +15205,8 @@ function buildExerciseCard(exIdx){
     +'<button class="btn btn-ghost btn-sm" onclick="toggleExerciseFinished('+exIdx+')" title="Mark this exercise finished" style="font-weight:700;'+(ex.finished||((ex.sets||[]).length&&(ex.sets||[]).every(x=>x&&x.done))?'color:var(--green);border-color:var(--green);background:rgba(34,197,94,0.15)':'')+'">\u2713</button>'
     +'<span class="ex-more">'
     +'<button class="btn btn-ghost btn-sm" onclick="openNoteModal(\''+ex.exId+'\')" aria-label="Note">'+ICO('pin')+'</button>'
-    +'<button class="btn btn-ghost btn-sm" onclick="openSwitchExerciseModal('+exIdx+')" title="Switch Exercise">'+ICO('swap')+'</button>'
-    +'<button class="btn btn-danger btn-sm" onclick="removeExercise('+exIdx+')">✕</button></span>'
+    +'<button class="btn btn-ghost btn-sm" onclick="openSwitchExerciseModal('+exIdx+')" title="Switch Exercise">'+ICO('swap')+' Swap</button>'
+    +'<button class="btn btn-danger btn-sm" style="margin-left:14px" aria-label="Remove exercise" onclick="removeExercise('+exIdx+')">✕</button></span>'
     +'<button class="btn btn-ghost btn-sm" aria-label="More for this exercise" onclick="this.parentNode.classList.toggle(\'more-open\')">⋯</button></div></div>'
     +((ex.switchedFrom&&!(ex.sets||[]).some(x=>x&&x.done))?'<div class="small" style="padding:0 16px 8px;color:var(--text2)">\u21A9 Switched from '+escHtml(ex.switchedFrom.name)+' \u00B7 <span style="color:var(--accent);font-weight:700;cursor:pointer" onclick="undoExerciseSwitch('+exIdx+')">Undo</span></div>':'')
     +noteHtml
@@ -15703,7 +15731,8 @@ function toggleSetDone(exIdx,setIdx){
     // branch above used to trigger a re-render.
     const exId=activeWorkout.exercises[exIdx].exId;
     const prCheckReps=repsMetricOf(set);
-    if(set.weight>0&&checkSetForPR(exId,set.weight||0,prCheckReps)){
+    const beatenToday=ex.sets.some((x,i)=>i!==setIdx&&x.done&&x.type!=='warmup'&&x.weight>0&&calcORM(x.weight,repsMetricOf(x))>=calcORM(set.weight,prCheckReps)&&x.weight>=set.weight);
+    if(set.weight>0&&set.type!=='warmup'&&!beatenToday&&checkSetForPR(exId,set.weight||0,prCheckReps)){
       showPRToast(getExercise(exId)?.name||'Exercise');
     }
   }
@@ -17745,6 +17774,19 @@ function saveSorenessImpactAndContinue(){
   document.getElementById('modal-soreness-impact').classList.remove('open');
   reallyFinishWorkout();
 }
+// Weekly progress (this session counted) plus one target to beat next time.
+function getFinishAheadHtml(){
+  if(!activeWorkout.exercises.some(e=>e.sets.some(x=>x.done)))return'';
+  const target=state.weeklyWorkoutTarget||4,b=getWeekBuckets(52),now=b[b.length-1].count+1;
+  let streak=now>=target?1:0;
+  for(let i=b.length-2;i>=0&&b[i].count>=target;i--)streak++;
+  let out='<div><b>'+now+' of '+target+'</b> sessions this week'+(now<target?' \u00b7 '+(target-now)+' to go':' \u00b7 target hit')+(streak>1?' \u00b7 '+streak+'-week streak':'')+'</div>';
+  for(const e of activeWorkout.exercises){
+    const top=e.sets.filter(x=>x.done&&x.type!=='warmup'&&x.weight>0).sort((p,q)=>q.weight-p.weight||repsMetricOf(q)-repsMetricOf(p))[0];
+    if(top){out+='<div>Next time: <b>'+escHtml((getExercise(e.exId)||{}).name||'')+'</b>, beat '+top.weight+'kg \u00d7 '+repsMetricOf(top)+'</div>';break;}
+  }
+  return'<div class="small" style="margin-bottom:12px;line-height:1.7">'+out+'</div>';
+}
 function reallyFinishWorkout(){
   if(activeWorkout)activeWorkout.notes=document.getElementById('workout-notes').value||'';
   let vol=0,sets=0;
@@ -17754,6 +17796,7 @@ function reallyFinishWorkout(){
   const exLines=activeWorkout.exercises.map(ex=>{
     const exData=getExercise(ex.exId);
     const dSets=ex.sets.filter(s=>s.done);
+    if(!dSets.length)return'';
     return'<div class="small text2" style="padding:3px 0">'+(exData?escHtml(exData.name):'?')+': '+dSets.length+' sets · '+dSets.reduce((a,s)=>a+(s.weight||0)*(s.reps||0),0).toFixed(0)+' kg</div>';
   }).join('');
   // Predicted set counts here reflect the CURRENT rotation's meso state — advanceMesoProgress
@@ -17764,14 +17807,16 @@ function reallyFinishWorkout(){
   const routineIdxForEst=activeWorkout.sourceRoutineId?state.routines.findIndex(rt=>rt.id===activeWorkout.sourceRoutineId):-1;
   const futureEst=estimateRoutineTime(activeWorkout.exercises.map(e=>e.exId),activeWorkout.sourceRoutineId,routineIdxForEst>=0?getPredictedSetCounts(routineIdxForEst):null);
   let highlights='';try{highlights=getFinishHighlightsHtml();}catch(e){console.error('finish highlights failed:',e);}
-  document.getElementById('finish-summary').innerHTML=highlights
+  const skipped=activeWorkout.exercises.filter(e=>!e.sets.some(x=>x.done)).length;
+  let ahead='';try{ahead=getFinishAheadHtml();}catch(e){console.error('finish look-ahead failed:',e);}
+  document.getElementById('finish-summary').innerHTML=highlights+ahead
     +'<div class="summary-stat"><span>Duration</span><span class="summary-val">'+m+':'+String(s).padStart(2,'0')+'</span></div>'
     +'<div class="summary-stat"><span>Total Volume</span><span class="summary-val">'+vol.toFixed(0)+' kg</span></div>'
     +'<div class="summary-stat"><span>Sets</span><span class="summary-val">'+sets+'</span></div>'
     +'<div class="summary-stat"><span>Exercises</span><span class="summary-val">'+activeWorkout.exercises.length+'</span></div>'
     +(futureEst&&!(activeWorkout.name==='Auto Routine'&&!activeWorkout.sourceRoutineId)?'<div class="summary-stat"><span>Est. next time</span><span class="summary-val" style="color:var(--accent2)">'+futureEst+'</span></div>':'')
     +(activeWorkout.notes?'<div class="small text2 mt8">Notes: '+escHtml(activeWorkout.notes)+'</div>':'')
-    +'<div class="mt12">'+exLines+'</div>';
+    +'<div class="mt12">'+exLines+(skipped?'<div class="small text3">'+skipped+' exercise'+(skipped>1?'s':'')+' not done</div>':'')+'</div>';
   // Build clean save options
   const src=activeWorkout.sourceRoutineId?getRoutine(activeWorkout.sourceRoutineId):null;
   const curIds=activeWorkout.exercises.map(e=>e.exId);
@@ -17788,9 +17833,9 @@ function reallyFinishWorkout(){
     +'<div style="flex:1"><div style="font-weight:700;font-size:13px">'+title+'</div>'
     +'<div class="small text2">'+sub+'</div>'+(extra||'')+'</div></label>';
   let html='<div class="input-label mt16">Save Options</div>';
-  html+=mkOpt('none',!src,'Just log this workout','Don\'t update or create a routine');
+  html+=mkOpt('none',true,'Just log this workout','Don\'t update or create a routine');
   if(src){
-    html+=mkOpt('overwrite',true,'Save over &ldquo;'+escHtml(src.name)+'&rdquo;','Update the existing routine'+(diffLines.length?' with changes below':''),diffHtml);
+    html+=mkOpt('overwrite',false,'Save over &ldquo;'+escHtml(src.name)+'&rdquo;','Update the existing routine'+(diffLines.length?' with changes below':''),diffHtml);
   }
   html+=mkOpt('new',false,'Save as new routine','Creates a new routine and keeps the existing one',
     '<input id="finish-new-routine-name-input" placeholder="New routine name..." style="margin-top:7px;font-size:13px;padding:7px 10px" value="'+escHtml(workoutNameVal)+'"/>');
