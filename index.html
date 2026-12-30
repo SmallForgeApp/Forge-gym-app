@@ -573,6 +573,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
 .pef-sheet .pef-row{padding:2px 0;gap:3px!important;}
 .pef-sheet .pef-row>div:first-child{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;}
 #modal-extend-auto-session .modal-actions,#modal-finish .modal-actions{position:sticky;bottom:0;background:var(--bg2);padding-top:8px;}
+.help-sec{border-bottom:1px solid var(--border)}.help-sec summary{min-height:48px;display:flex;align-items:center;justify-content:space-between;font-weight:600;cursor:pointer;list-style:none}.help-sec summary::after{content:"▸";color:var(--text3)}.help-sec[open] summary::after{content:"▾"}.help-sec>div{font-size:14px;color:var(--text2);line-height:1.55;padding-bottom:12px}.help-sec ul{padding-left:18px}.help-sec li,.help-sec p{margin:4px 0}.help-sec h4{margin:12px 0 2px;color:var(--text)}.help-sec b{color:var(--text)}.help-foot{position:sticky;bottom:0;background:var(--bg2);padding-top:8px}.help-hint{font-size:12px;color:var(--text3);padding:4px 16px 8px;line-height:1.4}
 </style>
 </head>
 <body>
@@ -585,10 +586,11 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       <div>
         <div style="font-family:'Bebas Neue',sans-serif;font-size:36px;letter-spacing:3px;color:var(--accent);line-height:1;">FORGE</div>
         <div style="font-size:13px;color:var(--text2);margin-top:4px;">Home</div>
-      </div>
+      </div><button type="button" class="icon-btn" style="margin-top:6px" aria-label="Help" onclick="openHelp('start')">?</button>
     </div>
   </div>
   <div class="scroll pb" id="home-scroll" style="display:flex;flex-direction:column;padding-top:6px;">
+    <div id="help-welcome" style="order:-1"></div>
     <div id="paused-workout-banner" style="order:-1"></div>
     <div id="google-sync-banner" style="order:-1"></div>
     <div id="backup-warning" style="order:-1"></div>
@@ -606,7 +608,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       <button class="btn btn-ghost btn-full" onclick="openPhysioScreen()" style="font-size:13px;border-radius:var(--radius);"><svg class="ico lead" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2"/><path d="M4 9l8 2 8-2M12 11v4l-4 6M12 15l4 6"/></svg>Physio &amp; Stretching</button>
     </div>
     <div class="home-sec" id="home-sec-consistency" data-home-key="consistency">
-      <div class="sec-hdr"><span class="sec-hdr-title">Consistency</span>
+      <div class="sec-hdr"><span class="sec-hdr-title">Consistency</span><button type="button" class="icon-btn" style="width:28px;height:28px;font-size:14px;margin-right:auto;margin-left:8px" aria-label="Help" onclick="openHelp('home')">?</button>
         <div class="cons-tabs" role="group" aria-label="Consistency view">
           <button type="button" id="cons-tab-muscles" onclick="setHomeConsistencyTab('muscles')">Muscles</button>
           <button type="button" id="cons-tab-sessions" onclick="setHomeConsistencyTab('sessions')">Sessions</button>
@@ -641,7 +643,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
         <input type="file" id="routine-import-file-input" accept="application/json" style="display:none" onchange="importRoutinesFile(this.files[0]);this.value=''"/>
       </div>
     </div>
-    <div id="routines-list"></div>
+    <div class="help-hint">Tap a routine to start. ⋮ for more.</div><div id="routines-list"></div>
   </div>
   <div class="bottom-nav" id="nav-routines"></div>
 </div>
@@ -689,7 +691,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
     <div id="wa-more" style="display:none;gap:7px;margin-top:7px">
       <button class="btn btn-orange flex-1" onclick="toggleWorkoutMore(false);openSupersetModal()"><svg class="ico lead" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/></svg>Super</button>
       <button class="btn btn-ghost flex-1" onclick="toggleWorkoutMore(false);pauseWorkout()"><svg class="ico lead" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg>Pause</button>
-      <button class="btn btn-danger flex-1" onclick="toggleWorkoutMore(false);cancelWorkout()">Discard</button>
+      <button class="btn btn-danger flex-1" onclick="toggleWorkoutMore(false);cancelWorkout()">Discard</button><button type="button" class="icon-btn" style="" aria-label="Help" onclick="openHelp('workout')">?</button>
     </div>
   </div>
 </div>
@@ -899,6 +901,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
 
       <div class="section-label">Cloud Sync (Google Drive)</div>
       <div style="padding:0 16px 14px">
+        <div class="help-hint">Optional. Most people only need Export Backup.</div>
         <div class="small text2" style="margin-bottom:10px;line-height:1.6" id="sync-status-text">Sign in to back up and sync your data across phones using your Google Drive. Your data is stored privately in your own Drive — FORGE never sees it.</div>
 
         <div id="sync-setup-wrap">
@@ -949,12 +952,13 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
       <div class="section-label">About</div>
       <div style="padding:0 16px 20px">
+        <button class="btn btn-ghost btn-full" style="margin-bottom:8px" onclick="openHelp('start')">Help &amp; App Guide</button>
         <button class="btn btn-ghost btn-full" id="check-update-btn" onclick="checkForUpdate()">🔄 Check for Latest Version</button>
         <div class="small text3" id="check-update-status" style="text-align:center;margin-top:8px"></div>
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-29.4</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-30.3</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -963,6 +967,18 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
      exercise order, equipment setup (machine/attachment/cable/bench), last weight, and set
      count, plus a Start button. Deliberately lighter than modal-routine-detail (no history/PR
      stats) so it's fast to glance at while walking to the first machine. -->
+<div class="modal-overlay" id="modal-help"><div class="modal"><div class="modal-handle"></div><div class="modal-title">Help &amp; Guide</div><div class="modal-body">
+<details class="help-sec" name="help" id="help-start"><summary>Quick start</summary><div><p>iPhone: add FORGE to your Home Screen <b>before</b> logging anything.</p><ul><li><b>Routines</b> → pick one (try Full Body) → <b>▶ Start</b>.</li><li>Grey numbers are suggestions. Tap a box to change it, then <b>✓</b>.</li><li>Rest when the timer starts, or tap <b>Skip</b>.</li><li><b>Done ✓</b> → quick ratings → <b>Save ✓</b>.</li></ul><p>Weights are in kg.</p></div></details>
+<details class="help-sec" name="help" id="help-home"><summary>Your Home screen</summary><div><p>Some items only appear when they apply.</p><ul><li><b>Alerts:</b> paused workout, backup reminder, Drive sign-in.</li><li><b>Your cycle:</b> next session, with Start, Skip and Manage.</li><li><b>Pinned routines:</b> pin from Routines → ⋮.</li><li><b>Start Empty Workout:</b> a blank session.</li><li><b>Today / See the plan:</b> what Auto Routine suggests.</li><li><b>Physio & Stretching.</b></li><li><b>Consistency:</b> by Muscles or Sessions.</li></ul><p>Press and hold a section to move it. Hide sections in Settings → App → Home Widgets.</p><h4>Reading Consistency</h4><ul><li>Colours: no sets, under MEV, MEV+, MAV+, MRV+.</li><li>★ hit that week’s target. 🔥 weeks in a row at MEV or above.</li><li>Tap a muscle for numbers. <b>Focus</b> picks your muscles.</li><li><b>Train what’s left</b> and <b>Protect streaks</b> fill gaps.</li><li>Tap <b>Overall</b> to mark holiday, illness or deload weeks.</li><li><b>Sessions:</b> workouts per week against your target.</li></ul></div></details>
+<details class="help-sec" name="help" id="help-where"><summary>Where to start</summary><div><ul><li><b>Weeks 1–2:</b> use the ready-made routines. Swap anything you lack equipment for.</li><li>Enter effort and ratings so suggestions improve.</li><li><b>Then:</b> stay with routines, use Auto Routine if your days vary, or a Cycle for a regular pattern.</li></ul></div></details>
+<details class="help-sec" name="help" id="help-modes"><summary>Ways to train</summary><div><h4>Routines</h4><p>A fixed exercise list. Simple and easy to compare.</p><h4>Empty workout</h4><p>Build as you go, for one-offs.</p><h4>Auto Routine</h4><p>Builds today’s session from muscles that are due. Good for missed days or limited time. It only needs exercises in your routines or pool: no cycle or history.</p><ul><li>Home → <b>See the plan</b>.</li><li><b>Auto</b> chooses; set minutes or total sets if short of time. <b>Pick muscles</b> lets you choose.</li><li>Feeling Rough or Wiped trims the session.</li><li><b>Edit Pool:</b> 📌 always use, ⇅ more or less often.</li><li>Once the pool has anything, <b>only</b> the pool is used. Tap In Routines → Add All Shown first.</li><li>New exercise? You may need to enter the weight.</li></ul><h4>Cycles</h4><p>Routines in order, gradually getting harder.</p><ul><li>Cycles → ＋ → Add Routine → ⋮ → Set as Active → start from Home.</li><li>Default: 4 rotations, building from about 4 reps in reserve to 0. Suggests a deload if performance drops.</li><li><b>Run as written:</b> no automatic sets. Good first cycle.</li><li><b>Priority muscles:</b> extra focus.</li><li><b>Auto Volume Distribution:</b> app sets the sets; try after a few weeks.</li><li><b>Continuous Volume:</b> rotates which muscles push; experienced users.</li></ul><h4>Physio & Stretching</h4><p>Timed holds and rehab work, kept out of lifting volume.</p></div></details>
+<details class="help-sec" name="help" id="help-workout"><summary>During a workout</summary><div><ul><li>Keypad: <b>+ / −</b>, <b>Next</b>, <b>✓ Set</b>.</li><li><b>RIR</b> = reps left in the tank. <b>RPE</b> = effort out of 10.</li><li>Tap <b>Normal</b> for set types: Warm Up to prepare, Drop Set or Myo-Rep to save time, Back-Off after heavy sets.</li><li><b>Routine Set</b> carries forward. <b>This Workout Only</b> doesn’t.</li><li>Swipe a set left to remove it.</li><li><b>⋯</b> on a card: note, Swap, remove.</li><li>Bottom <b>⋯</b>: Super (alternate two exercises), Pause, Discard.</li><li><b>✎ Last</b> edits the set you just ticked.</li></ul></div></details>
+<details class="help-sec" name="help" id="help-plan"><summary>Routines and terms</summary><div><ul><li><b>＋</b> new routine. <b>⋮</b> edit, pin, duplicate, export, delete. Hold to reorder.</li><li>Share with <b>Export</b>; load with <b>Import</b>.</li><li><b>Exercises:</b> add, edit, or mark injured with 🩹.</li><li><b>MEV</b> weekly minimum to grow, <b>MAV</b> productive range, <b>MRV</b> most you can recover from.</li></ul></div></details>
+<details class="help-sec" name="help" id="help-progress"><summary>Progress and history</summary><div><ul><li>Tap an exercise name for history, charts and records.</li><li><b>Review → History:</b> edit, delete or repeat a workout.</li><li><b>Review → Insights:</b> muscle balance.</li><li><b>Review → Body:</b> weight and measurements.</li></ul></div></details>
+<details class="help-sec" name="help" id="help-install"><summary>Add to Home Screen</summary><div><ul><li><b>iPhone (Safari):</b> Share (may be under •••) → Add to Home Screen → leave Open as Web App on → Add.</li><li><b>Android (Chrome):</b> ⋮ → Add to Home screen or Install app.</li></ul><p>Then always open FORGE from the icon.</p></div></details>
+<details class="help-sec" name="help" id="help-data"><summary>Your data and backup</summary><div><ul><li>Workouts save on this phone. Clearing browser data or removing the app can delete them.</li><li><b>Settings → Data & Backup → Export Backup.</b> Keep the file off your phone.</li><li><b>Restore Backup</b> replaces everything.</li><li>CSV exports are for spreadsheets and can’t be restored.</li><li>Google Drive sync and ntfy reminders are optional. ntfy sends reminder text through its service.</li></ul></div></details>
+<details class="help-sec" name="help" id="help-faq"><summary>Fixes and FAQ</summary><div><ul><li><b>Refreshed or closed?</b> Reopen and tap Resume.</li><li><b>Wrong tick?</b> Tap ✓ again, or tap the number.</li><li><b>Saved a mistake?</b> Review → History → Edit.</li><li><b>iPhone data missing?</b> Safari and the icon store data separately. Export from one, restore in the other.</li><li><b>No timer alert?</b> Settings → App → Enable Notification Alerts. A locked phone may delay it.</li><li><b>Old version?</b> Settings → Data & Backup → Check for Latest Version.</li><li><b>Start over:</b> export first, then Reset All.</li></ul></div></details>
+</div><div class="modal-actions help-foot"><button class="btn btn-ghost btn-full" onclick="closeModal('modal-help')">Close</button></div></div></div>
 <div class="modal-overlay" id="modal-gym-setup">
   <div class="modal"><div class="modal-handle"></div>
     <div class="modal-title" id="gym-setup-title"></div>
@@ -1161,7 +1177,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
     <div class="modal-body">
       <div class="small text3 mb8">Only exercises checked here are ever candidates for Auto Routine — separate from what's in your fixed routines, so you control exactly what it's allowed to pick. Tap 📌 on any exercise to always use it for its muscle instead of letting freshness-rotation choose. Tap ⇅ to make one come up more (▲) or less (▼) often than the others for its muscle — it still rotates, just weighted.</div>
       <label style="display:flex;align-items:center;gap:8px;margin:0 0 10px;cursor:pointer"><input type="checkbox" id="pool-ask-new" onchange="setPoolAskNew(this.checked)" style="width:16px;height:16px;accent-color:var(--accent)"/><span class="small text2">After a workout, ask whether exercises I did for the first time should join the pool</span></label>
-      <div id="auto-routine-pool-tabs" style="display:flex;gap:6px;margin-bottom:8px"></div>
+      <div class="help-hint">Empty pool: uses your routines. Add anything and it uses only the pool.</div><div id="auto-routine-pool-tabs" style="display:flex;gap:6px;margin-bottom:8px"></div>
       <div id="auto-routine-pool-list" style="max-height:52vh;overflow-y:auto"></div>
     </div>
     <div class="modal-actions" style="flex-wrap:wrap">
@@ -11730,6 +11746,99 @@ function getSwitchExerciseCandidates(exId){
   return rankCandidatesForMuscle(original.muscle,exId).filter(c=>!inUse.has(c.exId));
 }
 let switchExerciseExIdx=null;
+// ── SECTIONED SWAP (build 2026-12-30.3) ──
+let swapMode='any',swapOpen={};
+const SWAP_PATTERNS=[['hinge',/deadlift|good morning|hip thrust|back extension|rack pull/],['knee-curl',/leg curl|nordic/],['knee-ext',/leg extension|sissy/],['lunge',/lunge|split squat|step.?up/],['squat',/squat|leg press/],
+['fly',/fly|crossover|pec deck/],['rear-delt',/face pull|reverse fly|rear delt/],['raise-side',/lateral raise|upright row/],['raise-front',/front raise/],['calf',/calf/],['tib',/tib/],
+['pullover',/pullover|straight arm/],['v-pull',/pulldown|pull-up|chin-up/],['h-pull',/row/],['extension',/extension|pushdown|skull|kickback/],['curl',/curl/],['v-push',/overhead press|shoulder press|military|arnold|landmine/],['h-push',/press|push-up|dip/]];
+const SWAP_STABILITY={Machine:3,'Smith Machine':3,Cable:2,Barbell:1,'Trap Bar':1,Dumbbell:1,Bodyweight:1,Weighted:1,'Resistance Band':1};
+const SWAP_FAMILY={Barbell:'free',Dumbbell:'free','Trap Bar':'free',Machine:'guided','Smith Machine':'guided',Cable:'cable',Bodyweight:'bw',Weighted:'bw','Resistance Band':'band'};
+function swapProfile(e){
+  const n=((e.name||'')+' '+(e.position||'')).toLowerCase();
+  const t={muscle:e.muscle,vec:{[e.muscle]:1},eq:e.machine||'',compound:isCompoundExercise(e)};
+  String(e.secondary||'').split(',').map(x=>x.trim()).filter(Boolean).forEach(m=>{if(m!==e.muscle)t.vec[m]=getSecondaryMuscleFraction(e,m);});
+  t.pattern=/reverse fly|rear delt|face pull/.test(n)?'rear-delt':(SWAP_PATTERNS.find(p=>p[1].test(n))||['other'])[0];
+  t.angle=(n.match(/incline|decline|overhead|seated|lying|standing/)||[''])[0];
+  t.bias=/romanian|stiff|incline.*curl|overhead.*extension|fly|pullover|deficit|seated.*leg curl|preacher|sissy|standing.*calf/.test(n)?'stretch':/kickback|hip thrust|leg extension|lateral raise|face pull|concentration/.test(n)?'short':'mid';
+  t.axial=/deadlift|squat(?!.*(hack|machine))|good morning|bent over|pendlay/.test(n);
+  return t;
+}
+// 0-100. Weights follow priority: muscles 50, type 20, equipment 14, pattern+angle 8, resistance profile 5, stability 3.
+function swapScore(a,b){
+  let lo=0,hi=0;
+  new Set([...Object.keys(a.vec),...Object.keys(b.vec)]).forEach(m=>{lo+=Math.min(a.vec[m]||0,b.vec[m]||0);hi+=Math.max(a.vec[m]||0,b.vec[m]||0);});
+  return 50*lo/(hi||1)+(a.compound===b.compound?20:0)+(a.eq===b.eq?14:SWAP_FAMILY[a.eq]===SWAP_FAMILY[b.eq]?7:0)
+    +(a.pattern===b.pattern?(a.angle===b.angle?8:6):0)+(a.bias===b.bias?5:a.bias==='mid'||b.bias==='mid'?2:0)
+    +3-Math.abs((SWAP_STABILITY[a.eq]||1)-(SWAP_STABILITY[b.eq]||1))*1.5;
+}
+function swapSections(exId){
+  const orig=getExercise(exId),a=swapProfile(orig),inUse=new Set(activeWorkout.exercises.map(e=>e.exId));
+  const others=activeWorkout.exercises.filter(e=>e.exId!==exId).map(e=>getExercise(e.exId)).filter(Boolean).map(swapProfile);
+  const logged=new Set();(state.history||[]).forEach(w=>((w&&w.exercises)||[]).forEach(e=>{if(e&&(e.sets||[]).some(x=>x.done))logged.add(e.exId);}));
+  const make=(e,id,cat)=>{
+    const b=swapProfile(e);
+    if(b.muscle!==a.muscle||inUse.has(id)||(!cat&&(e.hidden||isExerciseInjured(id))))return null;
+    if(swapMode==='busy'&&b.eq===a.eq)return null;
+    let score=swapScore(a,b),rank=score;const notes=[];
+    if(swapMode==='feel'){if(b.pattern===a.pattern&&b.eq===a.eq)rank-=20;rank+=((SWAP_STABILITY[b.eq]||1)-1)*5;}
+    const fb=!cat&&getLastNExerciseFeedback(id,1)[0];
+    if(fb&&fb.jointPain>=2){rank-=30;notes.push('\u26a0\ufe0f joint pain last time');}
+    if(b.axial&&others.some(o=>o.axial)){rank-=8;notes.push('adds lower-back load');}
+    Object.keys(b.vec).forEach(m=>{if(m!==a.muscle)rank-=others.filter(o=>o.muscle===m).length*2;});
+    if(others.some(o=>o.muscle===b.muscle&&o.pattern===b.pattern&&o.angle===b.angle)){rank-=6;notes.push('similar movement already today');}
+    return{id,cat,e,b,score,rank,notes};
+  };
+  const all=state.exercises.map(e=>make(e,e.id)).filter(Boolean);
+  const pool=new Set(state.autoRoutinePool&&state.autoRoutinePool.length?state.autoRoutinePool:(state.routines||[]).flatMap(r=>r.exerciseIds||[]));
+  const same=c=>{const k=new Set([...Object.keys(a.vec),...Object.keys(c.b.vec)]);return[...k].every(m=>a.vec[m]!=null&&c.b.vec[m]!=null&&Math.abs(a.vec[m]-c.b.vec[m])<=0.15);};
+  const cat=[];
+  (EXERCISE_CATALOGUE[a.muscle]||[]).forEach(c=>(c.equipment||['']).forEach(eq=>(c.position||['']).forEach(pos=>{
+    if(state.exercises.some(e=>e.muscle===a.muscle&&e.name.startsWith(c.name)&&(e.machine||'')===eq&&(e.position||'')===pos))return;
+    const e={muscle:a.muscle,name:[c.name,eq,pos].filter(Boolean).join(' \u00b7 '),machine:eq,position:pos,secondary:guessSecondaryMuscle(a.muscle,c.name)};
+    const x=make(e,'cat:'+cat.length,{base:c.name,eq,pos});if(x)cat.push(x);
+  })));
+  const seen=new Set(),take=(list,n)=>list.filter(c=>!seen.has(c.id)).sort((x,y)=>y.rank-x.rank).slice(0,n).map(c=>(seen.add(c.id),c));
+  return[
+    ['auto','Auto-Routine matches',take(all.filter(c=>pool.has(c.id)),5)],
+    ['exact','Previously used: same main + fractional',take(all.filter(c=>logged.has(c.id)&&same(c)))],
+    ['main','Previously used: same main muscle',take(all.filter(c=>logged.has(c.id)))],
+    ['every','All exercises: '+a.muscle,take([...all,...cat])]
+  ];
+}
+function swapViaPicker(){
+  closeModal('modal-switch-exercise');
+  setTimeout(()=>openAddExerciseModal('swap'),300);
+}
+function swapFromPicker(id){
+  const i=switchExerciseExIdx,cur=activeWorkout&&activeWorkout.exercises[i];
+  if(cur&&cur.exId!==id&&activeWorkout.exercises.some(e=>e.exId===id)){alert('That exercise is already in this workout.');return;}
+  closeModal('modal-add-exercise');
+  if(cur&&cur.exId!==id)confirmExerciseSwitch(id);
+}
+function swapRow(c){
+  const info=[c.b.eq,c.b.compound?'Compound':'Isolation',c.b.bias==='stretch'?'stretch-biased':'',c.cat?'new':'',...(c.notes||[])].filter(Boolean).join(' \u00b7 ');
+  return '<button type="button" class="r-dropdown-item" data-id="'+escHtml(c.id)+'" style="display:block;width:100%;text-align:left;background:none;border:0;color:inherit;font:inherit;padding:10px 4px;min-height:44px"><div style="display:flex;justify-content:space-between;gap:8px"><span class="bold">'+escHtml(c.e.name)+'</span>'+(c.score!=null?'<span class="small text3">'+Math.round(c.score)+'%</span>':'')+'</div><div class="small text3">'+escHtml(info)+'</div></button>';
+}
+function renderSwapList(exId){
+  const list=document.getElementById('switch-ex-candidate-list'),secs=swapSections(exId),byId={};
+  secs.forEach(s=>s[2].forEach(c=>byId[c.id]=c));
+  const mu=getExercise(exId).muscle,logged=(state.history||[]).some(w=>((w&&w.exercises)||[]).some(e=>e&&(getExercise(e.exId)||{}).muscle===mu&&(e.sets||[]).some(x=>x.done)));
+  list.innerHTML='<div style="display:flex;gap:6px;flex-wrap:wrap">'+[['any','Any reason'],['busy','Equipment taken'],['feel','Joint / not feeling it']].map(m=>'<button type="button" class="sort-chip'+(swapMode===m[0]?' active':'')+'" aria-pressed="'+(swapMode===m[0])+'" data-mode="'+m[0]+'">'+m[1]+'</button>').join('')+'</div>'
+    +'<input placeholder="Search all exercises" aria-label="Search all exercises" style="margin:10px 0 4px;min-height:44px;width:100%"><div id="swap-found"></div><div id="swap-secs">'
+    +(logged?'':'<div class="small text3" style="margin-top:10px">Lists of exercises you\u2019ve used appear once you\u2019ve logged some for this muscle.</div>')+secs.filter(x=>x[2].length).map(([k,title,items])=>'<h4 style="margin:14px 0 2px">'+escHtml(title)+' ('+items.length+')</h4>'+(items.length?(swapOpen[k]?items:items.slice(0,k==='every'&&!logged?10:4)).map(swapRow).join(''):'<div class="small text3">Nothing here'+(k==='exact'||k==='main'?' (or already listed above)':'')+'.</div>')+(items.length>(k==='every'&&!logged?10:4)&&!swapOpen[k]?'<button type="button" class="btn btn-ghost btn-sm" data-more="'+k+'">Show all '+items.length+'</button>':'')).join('')+'</div>'
+    +'<button type="button" class="btn btn-ghost btn-full" style="margin-top:16px;min-height:44px" onclick="swapViaPicker()">None of these? Open the exercise picker</button>';
+  const inp=list.querySelector('input'),found=list.querySelector('#swap-found'),box=list.querySelector('#swap-secs');
+  inp.oninput=()=>{const q=inp.value.trim().toLowerCase(),inUse=new Set(activeWorkout.exercises.map(e=>e.exId));box.style.display=q?'none':'';
+    found.innerHTML=q?state.exercises.filter(e=>!e.hidden&&!inUse.has(e.id)&&e.name.toLowerCase().includes(q)).slice(0,25).map(e=>swapRow({id:e.id,e,b:swapProfile(e)})).join(''):'';};
+  list.onclick=ev=>{
+    const t=ev.target.closest('[data-mode],[data-more],[data-id]');if(!t)return;
+    if(t.dataset.mode){swapMode=t.dataset.mode;renderSwapList(exId);}
+    else if(t.dataset.more){swapOpen[t.dataset.more]=true;renderSwapList(exId);}
+    else{let id=t.dataset.id;const c=byId[id];
+      if(c&&c.cat)id=resolveExercise(c.e.muscle,c.cat.base,c.cat.eq,c.cat.pos,'',false).id;
+      confirmExerciseSwitch(id);}
+  };
+}
 function openSwitchExerciseModal(exIdx){
   const ex=activeWorkout.exercises[exIdx];if(!ex)return;
   switchExerciseExIdx=exIdx;
@@ -11740,36 +11849,10 @@ function openSwitchExerciseModal(exIdx){
   // today's sets or what happens to the pool.
   {const isAuto=isActiveAutoRoutineSession(),n=(ex.sets||[]).length||1,mu=exData.muscle||'this muscle';
    const help=document.getElementById('switch-ex-help');
-   if(help)help.textContent=(isAuto?'Other '+mu+' exercises, the one most due first.':'Other '+mu+' exercises from across your routines.')
-     +' Today keeps the same '+n+' set'+(n!==1?'s':'')+'; weights and reps start from that exercise\u2019s own history (blank if you\u2019ve never logged it).'
-     +(isAuto?' This only changes today \u2014 afterwards you can also swap it in your Auto Routine pool.':' This only changes today.');}
-  const candidates=getSwitchExerciseCandidates(ex.exId);
-  const list=document.getElementById('switch-ex-candidate-list');
-  if(!candidates.length){
-    list.innerHTML='<div class="small text3" style="padding:10px 0">No other exercises for '+escHtml(exData.muscle||'this muscle')+' found across your routines.</div>';
-  }else{
-    list.innerHTML=candidates.map(c=>{
-      const reason=c.daysSinceTrained==null?'Never logged':(c.daysSinceRealTurn===c.daysSinceTrained?('Not trained in '+c.daysSinceTrained+'d'):('Only a lone set '+c.daysSinceTrained+'d ago \u2014 '+(c.daysSinceRealTurn==null?'no full turn yet':'last full turn '+c.daysSinceRealTurn+'d ago')));
-      const painNote=c.recentPain?' \u2014 \u26a0\ufe0f joint pain flagged last time':'';
-      const inPoolTag=(isActiveAutoRoutineSession()&&Array.isArray(state.autoRoutinePool)&&state.autoRoutinePool.includes(c.exId))?'In your pool \u00B7 ':'';
-      return'<div class="r-dropdown-item" style="display:block;padding:10px 4px" onclick="confirmExerciseSwitch(\''+c.exId+'\')">'
-        +'<div class="bold">'+escHtml(c.name)+'</div>'
-        +'<div class="small text3">'+escHtml(inPoolTag+reason+painNote)+'</div></div>';
-    }).join('');
-  }
-  addSwitchLibrary(list,ex.exId,candidates.map(c=>c.exId));
+   if(help)help.textContent='Same muscle, closest match first. You keep '+n+' set'+(n!==1?'s':'')+'; weights and reps come from the new exercise\u2019s history.'+(isAuto?' Today only, unless you also swap it in your pool.':' Today only.');}
+  swapMode='any';swapOpen={};
+  renderSwapList(ex.exId);
   openModal('modal-switch-exercise');
-}
-function addSwitchLibrary(list,exId,shown){
-  const mu=(getExercise(exId)||{}).muscle,skip=new Set([...shown,...activeWorkout.exercises.map(e=>e.exId)]);
-  const rest=state.exercises.filter(e=>!skip.has(e.id)&&!e.hidden);
-  const box=document.createElement('div');
-  box.innerHTML='<input placeholder="Search all exercises" aria-label="Search all exercises" style="margin:12px 0 4px;min-height:44px"><div></div>';
-  const inp=box.firstChild,out=box.lastChild;
-  const draw=()=>{const q=inp.value.trim().toLowerCase();
-    out.innerHTML=rest.filter(e=>q?e.name.toLowerCase().includes(q):e.muscle===mu).slice(0,25).map(e=>'<div class="r-dropdown-item" data-id="'+escHtml(e.id)+'" style="display:block;padding:12px 4px"><div class="bold">'+escHtml(e.name)+'</div><div class="small text3">'+escHtml(e.muscle||'')+'</div></div>').join('');};
-  out.onclick=ev=>{const d=ev.target.closest('[data-id]');if(d)confirmExerciseSwitch(d.dataset.id);};
-  inp.oninput=draw;draw();list.appendChild(box);
 }
 function confirmExerciseSwitch(newExId){
   const exIdx=switchExerciseExIdx;
@@ -15252,7 +15335,8 @@ function buildExerciseCard(exIdx){
     +sorenessHtml
     +exFeedbackHtml
     +stalledHtml
-    +suggHtml
+        +(exIdx===0&&!state.history.length?'<div class="help-hint">Tap ✓ to log a set. Swipe left to remove it.</div>':'')
++suggHtml
     +missHtml
     +'<table class="set-table"><thead><tr>'
     +'<th>#</th><th>Type</th><th style="color:var(--text3)">Prev</th>'
@@ -15266,6 +15350,7 @@ function buildExerciseCard(exIdx){
     +'<button class="btn btn-accent2 btn-sm" onclick="openTimerModal()" aria-label="Rest timer">'+ICO('timer')+'</button>'
     +'<button class="btn btn-ghost btn-sm" onclick="openEditExerciseModal('+exIdx+')" aria-label="Edit exercise">'+ICO('edit')+'</button>'
     +'</div>'
+    +(exIdx===0&&!state.history.length?'<div class="help-hint">Routine = every time. This workout = today.</div>':'')
     +'<div class="pef-summary" id="pef-summary-'+exIdx+'" style="display:'+(ex.feedback&&!pefPanelOpenIdxs.has(exIdx)?'flex':'none')+'"></div>'
     +'<div class="pef-panel" id="pef-panel-'+exIdx+'" style="display:'+(pefPanelOpenIdxs.has(exIdx)?'block':'none')+'">'
     +'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div class="bold pef-title" style="color:var(--accent2);flex:1">How did that feel?</div><button type="button" class="pef-back" onclick="cancelFinishRatings()">Back</button><button type="button" class="pef-later" onclick="laterPEF('+exIdx+')">Later ⌄</button></div>'
@@ -16741,6 +16826,7 @@ function unusedRemove(){
 // pickerAddExercise produces after it has resolved a freshly configured one.
 function pickerPickExisting(exId){
   const ex=getExercise(exId);if(!ex)return;
+  if(pickerDestination==='swap'){swapFromPicker(exId);return;}
   if(pickerDestination==='routine'){
     routineEditorAddExercise(exId);
     closeModal('modal-add-exercise');
@@ -16854,7 +16940,7 @@ function renderPickerStep(){
     titleEl.textContent='Configure';
     addBar.style.display='block';
     const addBarBtn=document.getElementById('picker-add-bar-btn');
-    if(addBarBtn)addBarBtn.textContent=pickerState.addMode==='pool'?'＋ Add to Auto Pool':pickerState.addMode==='mine'?'＋ Save to My Exercises':pickerDestination==='pool'?'＋ Add to Pool':!activeWorkout&&pickerDestination!=='routine'?'View progress':pickerDestination==='routine'?'＋ Add to Routine':'＋ Add to Workout';
+    if(addBarBtn)addBarBtn.textContent=pickerState.addMode==='pool'?'＋ Add to Auto Pool':pickerState.addMode==='mine'?'＋ Save to My Exercises':pickerDestination==='pool'?'＋ Add to Pool':pickerDestination==='swap'?'Swap to this':!activeWorkout&&pickerDestination!=='routine'?'View progress':pickerDestination==='routine'?'＋ Add to Routine':'＋ Add to Workout';
     const ex=pickerState.exDef;
     const muscle=pickerState.muscle;
     const store=getCatFieldStore(muscle,ex.name);
@@ -17020,6 +17106,7 @@ function pickerAddExercise(){
   if(!pickerState.exDef)return;
   if(pickerState.addMode){pickerAddExerciseInAddMode();return;}
   const resolved=resolveExercise(pickerState.muscle,pickerState.exDef.name,pickerState.equipment,pickerState.position,pickerState.grip,pickerState.isUni,pickerState.modifier,pickerState.attachment,pickerState.customValues,pickerSettings());
+  if(pickerDestination==='swap'){swapFromPicker(resolved.id);return;}
   if(pickerDestination==='routine'){
     routineEditorAddExercise(resolved.id);
     closeModal('modal-add-exercise');
@@ -17879,6 +17966,7 @@ function reallyFinishWorkout(){
     +'<div style="flex:1"><div style="font-weight:700;font-size:13px">'+title+'</div>'
     +'<div class="small text2">'+sub+'</div>'+(extra||'')+'</div></label>';
   let html='<div class="input-label mt16">Save Options</div>';
+  html+='<div class="small text3" style="margin-bottom:8px">Not sure? Keep “Just log this workout”.</div>';
   html+=mkOpt('none',true,'Just log this workout','Don\'t update or create a routine');
   if(src){
     html+=mkOpt('overwrite',false,'Save over &ldquo;'+escHtml(src.name)+'&rdquo;','Update the existing routine'+(diffLines.length?' with changes below':''),diffHtml);
@@ -19289,7 +19377,7 @@ function drawHistoryTrendSparkline(canvasId,exId,cutoffDate){
 //   SupersetMin      = the same but for a whole superset group, shown on each member - supersets interleave, so their time can't be split per exercise.
 //   SlotSets         = completed sets in that exercise / superset (ExerciseMin or SupersetMin divided by this is the time per set).
 //   RestTarget/RestKind = the rest the timer was set to after this set (kind 'between' = the stopwatch between superset exercises, no target).
-const FORGE_BUILD='2026-12-29.4'; // written into every backup / routines export so a file says which build made it
+const FORGE_BUILD='2026-12-30.3'; // written into every backup / routines export so a file says which build made it
 // IsWarmup flags warm-up sets; WorkingSetNo counts only working sets (warm-ups blank), so "Set" (which counts every set) is not the only numbering.
 function csvWarmupCols(ex,i){
   const sets=ex.sets||[],s=sets[i],warm=!!(s&&s.type==='warmup');
@@ -20521,7 +20609,7 @@ function saveVolumeLandmark(muscle,field,v){
   state.volumeLandmarks[muscle][field]=isNaN(n)||n<0?state.volumeLandmarks[muscle][field]:n;
   save();
 }
-function resetAllData(){if(confirm('Reset ALL data? Cannot be undone.')){localStorage.removeItem('forge_v4');localStorage.removeItem('forge_v3');localStorage.removeItem('forge_last_sync');location.reload();}}
+function resetAllData(){if(confirm('Reset ALL data? Cannot be undone.')){localStorage.removeItem('forge_v4');localStorage.removeItem('forge_v3');localStorage.removeItem('forge_last_sync');activeWorkout=null;localStorage.removeItem('forge_active_draft');location.reload();}}
 
 // ── RESET TO DEFAULTS (per-section + global) ──
 // Only touches the specific tunable settings named — never routines, history, mesocycles, etc.
@@ -21442,6 +21530,21 @@ try{navigator.storage?.persist?.().catch(()=>{});}catch(_e){}
     setTimeout(maybeShowPoolOffer,3500);
   }catch(e){console.error('initMevAndNtfy failed:',e);}
 })();
+
+function openHelp(id){
+  document.querySelectorAll('#modal-help details').forEach(d=>d.open=d.id==='help-'+id);
+  openModal('modal-help');
+  setTimeout(()=>document.getElementById('help-'+id).scrollIntoView({block:'nearest'}),350);
+}
+function dismissWelcome(open){
+  try{localStorage.setItem('forge_help_seen','1');}catch(e){}
+  document.getElementById('help-welcome').innerHTML='';
+  if(open)openHelp('start');
+}
+addEventListener('load',()=>{
+  if(localStorage.getItem('forge_help_seen')||(state.history||[]).length)return;
+  document.getElementById('help-welcome').innerHTML='<div style="display:flex;gap:8px;margin:12px 16px 4px"><button class="btn btn-primary flex-1" onclick="dismissWelcome(true)">New here? Quick start</button><button class="btn btn-ghost" aria-label="Dismiss" onclick="dismissWelcome()">✕</button></div>';
+});
 </script>
 </body>
 </html>
