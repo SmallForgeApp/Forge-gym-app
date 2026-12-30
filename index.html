@@ -972,7 +972,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-30.5</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-30.8</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -4309,7 +4309,7 @@ const EXERCISE_CATALOGUE={
     {name:'Push-Up',equipment:['Bodyweight'],position:['Standard','Wide','Close','Incline','Decline'],grip:null,uni:false},
   ],
   Back:[
-    {name:'Deadlift',equipment:['Barbell','Dumbbell','Trap Bar'],position:['Conventional','Romanian','Sumo','Stiff Leg'],grip:['Overhand','Mixed','Hook'],uni:false},
+    {name:'Deadlift',equipment:['Barbell','Dumbbell','Trap Bar'],position:['Conventional','Sumo','Stiff Leg'],grip:['Overhand','Mixed','Hook'],uni:false},
     {name:'Lat Pulldown',equipment:['Cable','Machine'],position:['Wide','Standard','Close','Reverse'],grip:['Overhand','Underhand','Neutral'],uni:true},
     {name:'Pull-Up / Chin-Up',equipment:['Bodyweight','Weighted'],position:null,grip:['Overhand','Underhand','Neutral'],uni:false},
     {name:'Pullover',equipment:['Dumbbell','Cable'],position:null,grip:['Neutral'],uni:false},
@@ -4330,7 +4330,6 @@ const EXERCISE_CATALOGUE={
     {name:'Curl',equipment:['Barbell','Dumbbell','Cable','Machine','EZ Bar','Resistance Band'],position:['Standard','Incline','Preacher','Spider','Bayesian','Concentration','Cross Body'],grip:['Supinated','Neutral (Hammer)','Pronated'],uni:true},
   ],
   Triceps:[
-    {name:'Dip',equipment:['Bodyweight','Weighted'],position:null,grip:['Standard','Narrow'],uni:false},
     {name:'Overhead Extension',equipment:['Dumbbell','Cable','EZ Bar'],position:['Standard','Seated'],grip:['Neutral','Rope'],uni:true},
     {name:'Press Down / Pushdown',equipment:['Cable'],position:null,grip:['Rope','Bar','V-Bar','Reverse'],uni:true},
     {name:'Skull Crusher',equipment:['Barbell','Dumbbell','EZ Bar'],position:['Flat','Decline'],grip:['Standard'],uni:false},
@@ -4350,7 +4349,7 @@ const EXERCISE_CATALOGUE={
     {name:'Good Morning',equipment:['Barbell'],position:null,grip:['Standard'],uni:false},
     {name:'Leg Curl',equipment:['Machine'],position:['Seated','Lying'],grip:null,uni:true},
     {name:'Nordic Curl',equipment:['Bodyweight'],position:null,grip:null,uni:false},
-    {name:'Romanian Deadlift',equipment:['Barbell','Dumbbell'],position:null,grip:['Overhand','Neutral'],uni:true},
+    {name:'Romanian Deadlift',equipment:['Barbell','Dumbbell'],position:['Standard','Single Leg'],grip:['Overhand','Neutral'],uni:true},
   ],
   Glutes:[
     {name:'Abduction',equipment:['Machine','Cable','Resistance Band'],position:['Seated','Standing'],grip:null,uni:false},
@@ -4361,7 +4360,6 @@ const EXERCISE_CATALOGUE={
     {name:'Hip Thrust',equipment:['Barbell','Machine','Smith Machine','Dumbbell'],position:['Standard','Pause','Banded'],grip:null,uni:true},
     {name:'Kettlebell Swing',equipment:['Kettlebell'],position:['Two Hand','Single Hand'],grip:null,uni:true},
     {name:'Pull-Through',equipment:['Cable'],position:null,grip:['Rope'],uni:false},
-    {name:'Romanian Deadlift',equipment:['Barbell','Dumbbell'],position:['Standard','Single Leg'],grip:['Overhand','Neutral'],uni:true},
   ],
   Calves:[
     {name:'Calf Raise',equipment:['Machine','Barbell','Dumbbell','Bodyweight','Leg Press Machine'],position:['Standing','Seated','Donkey'],grip:null,uni:true},
@@ -4457,6 +4455,8 @@ function resolveExercise(muscle,exName,equipment,position,grip,isUni,modifier,at
   const fullName=buildExName(muscle,exName,equipment,position,grip,isUni,modifier,attachment,customValues,settings);
   let existing=getExercise(id);
   if(existing&&existing.name===fullName)return existing;
+  const moved=!existing&&state.exercises.find(e=>e.movedFrom&&e.muscle===muscle&&e.name===fullName&&(e.machine||'')===(equipment||''));
+  if(moved)return moved;
   if(existing){
     // Two genuinely different exercises hashed to the same ID (astronomically unlikely, but
     // silently merging their histories would be worse than a few extra characters of ID) —
@@ -4635,7 +4635,7 @@ function populateNewExerciseMuscleSelect(){
 // isolated in its own try/catch, so one failing step can never take the rest of boot down with it —
 // this makes the whole "move the next offending const up when it's caught throwing" pattern above
 // unnecessary going forward (though the ones already moved are harmless left where they are).
-[['load',load],['initNavs',initNavs],['buildTimerPresets',buildTimerPresets],['buildPlateInventoryUI',buildPlateInventoryUI],['buildVolumeLandmarksUI',buildVolumeLandmarksUI],['populateNewExerciseMuscleSelect',populateNewExerciseMuscleSelect],['renderHomeScreen',renderHomeScreen],['checkForWorkoutDraft',checkForWorkoutDraft],['initGoogleSyncWhenReady',()=>initGoogleSyncWhenReady(20)],['dataRecoveryBanner',()=>{if(state.dataLoadCorrupted&&!state.dataLoadCorruptedDismissed)showDataRecoveryBanner();}]].forEach(([name,fn])=>{
+[['load',load],['initNavs',initNavs],['buildTimerPresets',buildTimerPresets],['buildPlateInventoryUI',buildPlateInventoryUI],['buildVolumeLandmarksUI',buildVolumeLandmarksUI],['populateNewExerciseMuscleSelect',populateNewExerciseMuscleSelect],['renderHomeScreen',renderHomeScreen],['checkForWorkoutDraft',checkForWorkoutDraft],['initGoogleSyncWhenReady',()=>initGoogleSyncWhenReady(20)],['dataRecoveryBanner',()=>{if(state.dataLoadCorrupted&&!state.dataLoadCorruptedDismissed)showDataRecoveryBanner();}],['mergeSplitLifts',mergeSplitLifts]].forEach(([name,fn])=>{
   try{fn();}catch(e){console.error('Boot step \''+name+'\' failed:',e);}
 });
 // 2026-09-25: same hardening as the boot chain right above, immediately following it — this
@@ -11803,6 +11803,8 @@ function swapProfile(e){
   t.angle=(n.match(/incline|decline|overhead|seated|lying|standing/)||[''])[0];
   t.bias=/romanian|stiff|incline.*curl|overhead.*extension|fly|pullover|deficit|seated.*leg curl|preacher|sissy|standing.*calf/.test(n)?'stretch':/kickback|hip thrust|leg extension|lateral raise|face pull|concentration/.test(n)?'short':'mid';
   t.axial=/deadlift|squat(?!.*(hack|machine))|good morning|bent over|pendlay/.test(n);
+  if(/good morning/.test(n)){t.compound=true;if(t.muscle==='Hamstrings'&&!t.vec.Glutes)t.vec.Glutes=getSecondaryMuscleFraction(e,'Glutes');}
+  t.job=swapJob(e);
   t.variants=swapVariants(e);
   t.base=swapBase(e);
   return t;
@@ -11813,12 +11815,22 @@ function swapVariants(e){
   const known=new Set();(EXERCISE_CATALOGUE[e.muscle]||[]).forEach(c=>[...(c.position||[]),...(c.grip||[])].forEach(x=>known.add(x.toLowerCase())));
   return[...new Set([...(e.name||'').split(' \u00b7 '),e.position||'',e.grip||''].map(x=>x.toLowerCase()).filter(x=>x!=='standard'&&known.has(x)))].sort();
 }
+// Bench angle and pulling / pressing height: one step (flat to incline) costs 5, two (incline to decline) 9.
+const SWAP_RUNG={decline:-1,flat:0,incline:1,'high \u2192 low':-1,'mid \u2192 mid':0,'low \u2192 high':1};
+const SWAP_ROW_RUNG={high:1,mid:0,low:-1};
 // Points off: same variant 0, same lean 2, unclear 3, opposite lean 6, different movement 3.
 function swapVariantGap(a,b){
   if(a.pattern!==b.pattern)return 3;
   // A different movement (hack squat for squat) is never as close as another stance of the same one.
   const other=a.base!==b.base?5:0;
   if(a.variants.join()===b.variants.join())return other;
+  const map=a.pattern==='h-pull'?SWAP_ROW_RUNG:['h-push','fly'].includes(a.pattern)?SWAP_RUNG:null;
+  if(map){
+    // No angle in the name means flat / mid.
+    const rung=p=>{const v=p.variants.find(x=>x in map);return v?map[v]:0;},rest=p=>p.variants.filter(x=>!(x in map)).join();
+    const steps=Math.abs(rung(a)-rung(b));
+    return other+(steps?1+steps*4:0)+(rest(a)===rest(b)?0:3);
+  }
   const lean=p=>p.variants.map(v=>SWAP_LEAN[v]).find(Boolean),x=lean(a),y=lean(b);
   return other+(x&&y?(x===y?2:6):3);
 }
@@ -11841,11 +11853,22 @@ function fitPositions(def,eq,options){
   const list=(CATALOGUE_POSITIONS[def.name]||{})[eq];
   return list?options.filter(p=>list.includes(p)||!(def.position||[]).includes(p)):options;
 }
+// Muscles whose exercises do different jobs. A different job keeps only a little of the muscle match.
+// These affect Switch Exercise suggestions only, never volume counts.
+const SWAP_JOBS={
+  Shoulders:{keep:0.2,list:[['rear',/face pull|rear delt|reverse (pec|fly)/],['traps',/shrug/],['side',/lateral raise|upright row/],['front',/front raise|overhead press|shoulder press|military|arnold|landmine/]]},
+  Core:{keep:0.4,list:[['anti-rotation',/pallof/],['rotation',/twist|woodchop|rotation/],['bracing',/rollout|plank|dead bug|hollow|dragon flag/],['flexion',/crunch|sit-up|leg raise|toes to bar/]]}
+};
+function swapJob(e){
+  const j=SWAP_JOBS[e.muscle];if(!j)return'';
+  const hit=j.list.find(x=>x[1].test((e.name||'').toLowerCase()));return hit?hit[0]:'';
+}
 // 0-100. Weights follow priority: muscles 50, type 20, equipment 14, pattern+angle 8, resistance profile 5, stability 3.
 function swapScore(a,b){
   let lo=0,hi=0;
   new Set([...Object.keys(a.vec),...Object.keys(b.vec)]).forEach(m=>{lo+=Math.min(a.vec[m]||0,b.vec[m]||0);hi+=Math.max(a.vec[m]||0,b.vec[m]||0);});
-  return 50*lo/(hi||1)+(a.compound===b.compound?20:0)+(a.eq===b.eq?14:SWAP_FAMILY[a.eq]===SWAP_FAMILY[b.eq]?7:0)
+  const job=a.muscle===b.muscle&&a.job&&b.job&&a.job!==b.job?SWAP_JOBS[a.muscle].keep:1;
+  return 50*job*lo/(hi||1)+(a.compound===b.compound?20:0)+(a.eq===b.eq?14:SWAP_FAMILY[a.eq]===SWAP_FAMILY[b.eq]?7:0)
     +(a.pattern===b.pattern?(a.angle===b.angle?8:6):0)+(a.bias===b.bias?5:a.bias==='mid'||b.bias==='mid'?2:0)
     +3-Math.abs((SWAP_STABILITY[a.eq]||1)-(SWAP_STABILITY[b.eq]||1))*1.5
     -swapVariantGap(a,b);
@@ -11890,8 +11913,10 @@ function swapFromPicker(id){
 }
 function swapBase(e){
   const hit=(EXERCISE_CATALOGUE[e.muscle]||[]).filter(c=>e.name===c.name||e.name.startsWith(c.name+' \u00b7 ')).sort((x,y)=>y.name.length-x.name.length)[0];
-  return hit?hit.name:e.name.split(' \u00b7 ')[0];
+  const n=hit?hit.name:e.name.split(' \u00b7 ')[0];
+  return SWAP_SAME[n]||n;
 }
+const SWAP_SAME={'Chest Press':'Bench Press','Cable Fly / Crossover':'Chest Fly'};
 // Name without the equipment (shown underneath instead) or "Unilateral".
 function swapTitle(e){return e.name.split(' \u00b7 ').filter(x=>x!==e.machine&&x!=='Unilateral').join(' \u00b7 ')||e.name;}
 function swapLast(id){
@@ -11905,19 +11930,19 @@ function swapLast(id){
 }
 function swapRow(c,o){
   o=o||{};
-  const info=[c.b.eq,c.b.compound?'Compound':'Isolation',c.e.uni?'Unilateral':'',o.count?o.count+' variations':'',c.cat&&!o.count&&!o.last?'new':'',o.last,o.reason,...(o.count?[]:c.notes||[])].filter(Boolean).join(' \u00b7 ');
+  const info=[o.eqs?o.eqs.join(', '):c.b.eq,c.b.compound?'Compound':'Isolation',c.e.uni?'Unilateral':'',o.count?o.count+' variations':'',c.cat&&!o.count&&!o.last?'new':'',o.last,o.reason,...(o.count?[]:c.notes||[])].filter(Boolean).join(' \u00b7 ');
   return '<button type="button" class="swap-row'+(o.sub?' sub':'')+'" '+(o.group!=null?'data-group="'+o.group+'" aria-expanded="'+!!o.open+'"':'data-id="'+escHtml(c.id)+'"')+'><span class="swap-row-top"><span class="bold">'+escHtml(o.title||swapTitle(c.e))+(o.group!=null?' <span class="text3">'+(o.open?'\u25be':'\u25b8')+'</span>':'')+'</span>'+(c.score!=null?'<span class="small text3">'+Math.round(c.score)+'%</span>':'')+'</span><span class="small text3">'+escHtml(info)+'</span></button>';
 }
 // One entry per movement + equipment, variants inside, best first.
 function swapGroups(list){
   const m=new Map();
-  list.slice().sort((x,y)=>y.rank-x.rank).forEach(c=>{const base=swapBase(c.e),k=base+'|'+c.b.eq;if(!m.has(k))m.set(k,{k,base,items:[]});m.get(k).items.push(c);});
+  list.slice().sort((x,y)=>y.rank-x.rank).forEach(c=>{const base=swapBase(c.e),k=base;if(!m.has(k))m.set(k,{k,base,items:[]});m.get(k).items.push(c);});
   return[...m.values()];
 }
 function swapGroupHtml(g,i){
   if(g.items.length===1)return swapRow(g.items[0]);
   const open=!!swapOpen[g.k];
-  return swapRow({...g.items[0],score:Math.max(...g.items.map(c=>c.score))},{group:i,open,title:g.base,count:g.items.length})+(open?g.items.map(c=>swapRow(c,{sub:true})).join(''):'');
+  return swapRow({...g.items[0],score:Math.max(...g.items.map(c=>c.score))},{group:i,open,title:g.base,count:g.items.length,eqs:[...new Set(g.items.map(c=>c.b.eq).filter(Boolean))]})+(open?g.items.map(c=>swapRow(c,{sub:true})).join(''):'');
 }
 function renderSwapList(exId){
   const list=document.getElementById('switch-ex-candidate-list'),{a,all,logged,pool}=swapCandidates(exId),byId={};
@@ -11928,7 +11953,9 @@ function renderSwapList(exId){
   add(all.filter(c=>pool.has(c.id)&&c.score>=50),5);
   add(all.filter(c=>!logged.has(c.id)),5);
   add(all.slice(),5);
-  const closest=picks.slice().sort((x,y)=>y.score-x.score)[0];
+  const sore=c=>c.notes.some(t=>t.includes('joint pain'))?1:0;
+  picks.sort((x,y)=>sore(x)-sore(y)||y.score-x.score);
+  const closest=picks[0];
   const reason=c=>c===closest?'closest match':c.b.bias==='stretch'&&a.bias!=='stretch'?'more stretch':a.axial&&!c.b.axial?'easier on lower back':'';
   const groups=swapGroups(all),help=document.getElementById('switch-ex-help');
   const heading=t=>'<div class="swap-h">'+t+'</div>';
@@ -18986,6 +19013,34 @@ function tidyUndo(){
   invalidatePRCache();save();renderExerciseDB();
   tidyGroups=findDuplicateExerciseGroups();tidyIdx=0;tidySel=null;renderTidyGroup();
 }
+// Lifts that used to be listed under two muscles now live under one. Safe to run on every start
+// (so an imported old backup is tidied too). Records keep their id, so history stays attached.
+function mergeSplitLifts(){
+  if(localStorage.getItem('forge_active_draft'))return; // not mid-workout: next start will do it
+  const is=(e,base)=>e.name===base||(e.name||'').startsWith(base+' \u00b7 ');
+  const moves=state.exercises.map(e=>{
+    if(e.muscle==='Triceps'&&is(e,'Dip'))return{e,muscle:'Chest',secondary:'Triceps',name:e.name};
+    if(e.muscle==='Glutes'&&is(e,'Romanian Deadlift'))return{e,muscle:'Hamstrings',secondary:'Glutes',name:e.name};
+    if(e.muscle==='Back'&&is(e,'Romanian Deadlift'))return{e,muscle:'Hamstrings',secondary:'Glutes',name:e.name};
+    if(e.muscle==='Back'&&is(e,'Deadlift')&&e.name.split(' \u00b7 ').includes('Romanian'))
+      return{e,muscle:'Hamstrings',secondary:'Glutes',name:'Romanian '+e.name.split(' \u00b7 ').filter(x=>x!=='Romanian').join(' \u00b7 ')};
+    return null;
+  }).filter(Boolean);
+  if(!moves.length)return;
+  try{localStorage.setItem('forge_pre_merge_backup',JSON.stringify(state));}catch(err){console.error('FORGE: no room for a backup, lifts not merged',err);return;}
+  moves.forEach(m=>{
+    const e=m.e;
+    e.movedFrom=e.muscle;e.muscle=m.muscle;e.secondary=m.secondary;e.name=m.name;
+    if(e.position==='Romanian')e.position='';
+    delete e.secondaryFractions;
+    const keep=state.exercises.find(k=>k!==e&&k.muscle===e.muscle&&k.name===e.name&&(k.machine||'')===(e.machine||''));
+    if(!keep)return;
+    keep.movedFrom=keep.movedFrom||e.movedFrom;
+    if(e.note&&!(keep.note||'').includes(e.note))keep.note=(keep.note?keep.note+'\n':'')+e.note;
+    performExerciseMerge(e.id,keep.id);
+  });
+  invalidatePRCache();save();
+}
 function performExerciseMerge(sourceId,targetId){
   (state.history||[]).forEach(w=>{
     if(!w)return;
@@ -19492,7 +19547,7 @@ function drawHistoryTrendSparkline(canvasId,exId,cutoffDate){
 //   SupersetMin      = the same but for a whole superset group, shown on each member - supersets interleave, so their time can't be split per exercise.
 //   SlotSets         = completed sets in that exercise / superset (ExerciseMin or SupersetMin divided by this is the time per set).
 //   RestTarget/RestKind = the rest the timer was set to after this set (kind 'between' = the stopwatch between superset exercises, no target).
-const FORGE_BUILD='2026-12-30.5'; // written into every backup / routines export so a file says which build made it
+const FORGE_BUILD='2026-12-30.8'; // written into every backup / routines export so a file says which build made it
 // IsWarmup flags warm-up sets; WorkingSetNo counts only working sets (warm-ups blank), so "Set" (which counts every set) is not the only numbering.
 function csvWarmupCols(ex,i){
   const sets=ex.sets||[],s=sets[i],warm=!!(s&&s.type==='warmup');
