@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#0F1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -31,7 +31,7 @@ if('serviceWorker' in navigator){
 :root{
   --bg:#0F1117;--bg2:#1A1D24;--bg3:#22252F;--bg4:#2C3040;
   --accent:#D97757;--accent-rgb:217,119,87;--accent-dark:#b8654a;--accent2:#47c8ff;--red:#FF4757;--green:#22C55E;--orange:#F97316;--purple:#A855F7;--blue:#3B82F6;
-  --text:#FFFFFF;--text2:#A8AFBD;--text3:#6F7787;--border:#2C3040;
+  --text:#FFFFFF;--text2:#A8AFBD;--text3:#8C94A5;--border:#2C3040;
   --radius:16px;--radius-sm:10px;
   --shadow:0 8px 24px rgba(0,0,0,0.35);
 }
@@ -705,6 +705,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
     <button data-k=".">.</button><button data-k="0">0</button><button data-k="del">⌫</button><button data-k="tick" class="kp-go">✓ Set</button>
   </div>
 </div>
+<div id="sr-live" aria-live="assertive" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></div>
 <div class="timer-bar" id="timer-bar" style="display:none">
   <div id="timer-progress"></div>
   <div><div class="timer-label" id="timer-bar-label">Rest Timer</div><div class="timer-display" id="timer-display">0:00</div></div>
@@ -953,7 +954,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-29.3</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-29.4</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -3295,16 +3296,16 @@ function getExercise(id){return state.exercises.find(e=>e.id===id);}
 // One hardened implementation instead of N unguarded copies.
 function getLastLoggedSetCount(exId,fallback){
   fallback=fallback||3;
-  for(let i=(state.history||[]).length-1;i>=0;i--){
-    const w=state.history[i];if(!w)continue;
+  for(const w of state.history||[]){
+    if(!w)continue;
     const f=(w.exercises||[]).find(e=>e&&e.exId===exId);
     if(f)return(f.sets||[]).filter(s=>s&&s.done).length||fallback;
   }
   return fallback;
 }
 function getLastLoggedDisplayStr(exId,isBW){
-  for(let i=(state.history||[]).length-1;i>=0;i--){
-    const w=state.history[i];if(!w)continue;
+  for(const w of state.history||[]){
+    if(!w)continue;
     const f=(w.exercises||[]).find(e=>e&&e.exId===exId);
     if(!f)continue;
     const done=(f.sets||[]).filter(s=>s&&s.done);
@@ -9780,7 +9781,7 @@ function beginRoutineWithSorenessCheck(i){
   renderVolumeModePicker(r,activeMeso);
   renderEfficientVolumeToggle(r,activeMeso,efficientEligibility);
   document.getElementById('soreness-start-btn').onclick=confirmSorenessAndStart;
-  document.getElementById('modal-soreness').classList.add('open');
+  openModal('modal-soreness');
 }
 // This session's ramp-due volume: Plain (skip it) vs Extra Sets (the existing, always-been-there
 // full-set auto-add) — unrelated to Efficient Volume below; shown whenever the ramp actually has
@@ -9883,7 +9884,7 @@ function setSorenessScoreByIndex(i,score){
 }
 // Direct class toggle, no history involvement — see the comment above this block.
 function closeSorenessModal(){
-  document.getElementById('modal-soreness').classList.remove('open');
+  closeModal('modal-soreness');
   pendingSorenessRoutineIdx=null;
   pendingEfficientEligibility=null;
   pendingAutoSessionLaunch=null;
@@ -9894,7 +9895,7 @@ function confirmSorenessAndStart(){
   const volumeMode=pendingVolumeMode;
   const asWritten=pendingStartAsWritten;pendingStartAsWritten=false;
   const efficientVolumeOn=pendingEfficientVolumeOn;
-  document.getElementById('modal-soreness').classList.remove('open');
+  closeModal('modal-soreness');
   pendingSorenessRoutineIdx=null;
   pendingEfficientEligibility=null;
   if(i!=null)startRoutineWorkout(i,scores,volumeMode,efficientVolumeOn,asWritten);
@@ -9919,12 +9920,12 @@ function beginAutoSessionWithSorenessCheck(mesoIdx,picks){
   document.getElementById('volume-mode-section').style.display='none';
   document.getElementById('efficient-volume-section').style.display='none';
   document.getElementById('soreness-start-btn').onclick=confirmSorenessAndStartAutoSession;
-  document.getElementById('modal-soreness').classList.add('open');
+  openModal('modal-soreness');
 }
 function confirmSorenessAndStartAutoSession(){
   const launch=pendingAutoSessionLaunch;
   const scores={...sorenessDraft};
-  document.getElementById('modal-soreness').classList.remove('open');
+  closeModal('modal-soreness');
   pendingAutoSessionLaunch=null;
   if(launch)launchAutoSessionWithPicks(launch.mesoIdx,launch.picks,scores);
 }
@@ -15348,7 +15349,7 @@ function renderSets(exIdx){
       +weightCellHtml
       +repsCellHtml
       +'<td><input class="rpe-input" type="number" inputmode="none" readonly value="'+(set.rpe!=null?set.rpe:'')+'" placeholder="'+(set.prevRpe!=null?set.prevRpe:'—')+'" min="0" max="10" oninput="updateRPE('+exIdx+','+setIdx+',this)" style="color:'+rpeColor+'"/></td>'
-      +'<td><button class="complete-btn'+(set.done?' done':'')+'" onclick="toggleSetDone('+exIdx+','+setIdx+')">✓</button></td>'
+      +'<td><button class="complete-btn'+(set.done?' done':'')+'" onclick="toggleSetDone('+exIdx+','+setIdx+')" aria-label="Complete set '+displayNum+'" aria-pressed="'+!!set.done+'">✓</button></td>'
       +'<td>'+(trend?TREND_ICONS[trend]:'')+'</td>';
     if(set.estReps&&!set.done)tr.querySelectorAll('.set-input:not([data-dec])').forEach(b=>b.classList.add('est-reps'));
     tbody.appendChild(tr);
@@ -17335,6 +17336,7 @@ function playTimerTick(){
 // reliably cuts through music once you background the app or lock the screen; while you're
 // actively looking at the timer, only the in-app chime plays, at ordinary media volume.
 function fireTimerCompleteAlert(){
+  const live=document.getElementById('sr-live');if(live){live.textContent='';setTimeout(()=>{live.textContent='Rest timer done';},50);}
   playTimerSound();
   if(navigator.vibrate)navigator.vibrate([200,100,200]);
   if(typeof Notification==='undefined'||Notification.permission!=='granted')return;
@@ -17792,7 +17794,7 @@ function finishWorkout(){
     sore.forEach(m=>sorenessImpactDraft[m]=0);
     renderSorenessImpactList();
     document.getElementById('soreness-impact-save-btn').onclick=saveSorenessImpactAndContinue;
-    document.getElementById('modal-soreness-impact').classList.add('open');
+    openModal('modal-soreness-impact');
     return;
   }
   reallyFinishWorkout();
@@ -17814,7 +17816,7 @@ function setSorenessImpactScoreByIndex(i,score){
 }
 function saveSorenessImpactAndContinue(){
   activeWorkout.sorenessImpact={...sorenessImpactDraft};
-  document.getElementById('modal-soreness-impact').classList.remove('open');
+  closeModal('modal-soreness-impact');
   reallyFinishWorkout();
 }
 // Weekly progress (this session counted) plus one target to beat next time.
@@ -18897,6 +18899,7 @@ function setSort(s,el){
 }
 function renderExerciseDB_stub(){}// compat
 
+let historyShown=30;
 function renderHistory(){
   const list=document.getElementById('history-list');
   if(!state.history.length){list.innerHTML='<div class="empty-state"><div class="empty-icon">📋</div><div class="empty-title">No Workouts Yet</div><div class="empty-sub">Complete a workout to see it here</div></div>';return;}
@@ -18904,13 +18907,13 @@ function renderHistory(){
 
   // Build a mesocycle summary map: mesoId → {name, startedAt, completedWorkouts}
   const mesoMap={};
+  const mesoCounts={};(state.history||[]).forEach(w=>{if(w&&w.mesoId)mesoCounts[w.mesoId]=(mesoCounts[w.mesoId]||0)+1;});
   (state.mesocycles||[]).forEach(m=>{
-    const workoutsInMeso=(state.history||[]).filter(w=>w&&w.mesoId===m.id);
     const daysSinceStart=m.startedAt?Math.floor((Date.now()-new Date(m.startedAt))/(1000*60*60*24)):null;
-    mesoMap[m.id]={name:m.name,count:workoutsInMeso.length,days:daysSinceStart};
+    mesoMap[m.id]={name:m.name,count:mesoCounts[m.id]||0,days:daysSinceStart};
   });
 
-  (state.history||[]).forEach(w=>{
+  (state.history||[]).slice(0,historyShown).forEach(w=>{
     if(!w)return;
     const d=new Date(w.date);
     const ds=d.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'});
@@ -18958,6 +18961,11 @@ function renderHistory(){
     div.onclick=()=>openHistoryDetail(w.id);
     list.appendChild(div);
   });
+  const left=state.history.length-historyShown;
+  if(left>0){
+    const more=document.createElement('button');more.className='btn btn-ghost btn-full';more.textContent='Load more ('+left+' older)';
+    more.onclick=()=>{historyShown+=30;renderHistory();};list.appendChild(more);
+  }
 }
 // Which sets in a PAST workout were genuine PRs AT THE TIME (2026-08-15, user's request — the
 // live toast is the only place a PR ever showed up; reviewing an old workout couldn't tell you
@@ -19281,7 +19289,7 @@ function drawHistoryTrendSparkline(canvasId,exId,cutoffDate){
 //   SupersetMin      = the same but for a whole superset group, shown on each member - supersets interleave, so their time can't be split per exercise.
 //   SlotSets         = completed sets in that exercise / superset (ExerciseMin or SupersetMin divided by this is the time per set).
 //   RestTarget/RestKind = the rest the timer was set to after this set (kind 'between' = the stopwatch between superset exercises, no target).
-const FORGE_BUILD='2026-12-29.3'; // written into every backup / routines export so a file says which build made it
+const FORGE_BUILD='2026-12-29.4'; // written into every backup / routines export so a file says which build made it
 // IsWarmup flags warm-up sets; WorkingSetNo counts only working sets (warm-ups blank), so "Set" (which counts every set) is not the only numbering.
 function csvWarmupCols(ex,i){
   const sets=ex.sets||[],s=sets[i],warm=!!(s&&s.type==='warmup');
@@ -20577,6 +20585,8 @@ function exportBackup(){
 // 2026-12-23: Home note when there's been no Drive backup or backup file for a week. ✕ hides it for 3 days.
 function renderBackupWarning(){
   const el=document.getElementById('backup-warning');if(!el)return;
+  const failed=localStorage.getItem('forge_sync_failed');
+  if(failed){el.innerHTML='<div role="alert" style="margin:6px 16px;padding:12px 14px;border:1px solid var(--orange);border-radius:14px;background:var(--bg2)"><div class="small" style="margin-bottom:8px">Not backed up to Drive. '+escHtml(failed)+'</div><button class="btn btn-primary btn-sm btn-full" onclick="retryDriveBackup()">Back up now</button></div>';return;}
   const at=k=>{const t=new Date(localStorage.getItem(k)||0).getTime();return t>0?t:0;};
   const last=Math.max(at('forge_last_sync'),at('forge_last_export'));
   const days=last?Math.floor((Date.now()-last)/864e5):null;
@@ -20867,6 +20877,7 @@ function googleSignOut(){
 
 
 async function onGoogleSignedIn(silent){
+  if(localStorage.getItem('forge_sync_failed')&&localStorage.getItem('forge_auto_sync')==='1')setTimeout(()=>syncToDrive(true),500);
   document.getElementById('sync-setup-wrap').style.display='none';
   document.getElementById('sync-signed-out-wrap').style.display='none';
   document.getElementById('sync-signed-in-wrap').style.display='block';
@@ -20905,7 +20916,7 @@ async function onGoogleSignedIn(silent){
 
 async function findDriveBackupFile(){
   const r=await fetch('https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&fields=files(id,name,modifiedTime)&q=name%3D%27'+DRIVE_FILENAME+'%27',{
-    headers:{Authorization:'Bearer '+gAccessToken}
+    headers:{Authorization:'Bearer '+gAccessToken},signal:AbortSignal.timeout(15000)
   });
   if(!r.ok)throw new Error('Drive API error: '+r.status);
   const data=await r.json();
@@ -20931,7 +20942,7 @@ async function syncToDrive(auto){
     const last=Date.parse(localStorage.getItem('forge_last_sync')||'')||0;
     if(remote&&(Date.parse(remote.modifiedTime)>last||!(state.history||[]).length)){
       if(auto||!confirm('The Drive backup is newer than this device last saw, or this device has no history. Overwrite it anyway?')){
-        statusEl.textContent='Not backed up: the Drive copy was kept. Restore it, or tap Backup to decide.';return;
+        statusEl.textContent='Not backed up: the Drive copy was kept. Restore it, or tap Backup to decide.';setSyncFailed('The Drive copy is newer, so it was kept.');return;
       }
     }
     const metadata={name:DRIVE_FILENAME,mimeType:'application/json'};
@@ -20953,7 +20964,7 @@ async function syncToDrive(auto){
     const r=await fetch(url,{
       method,
       headers:{Authorization:'Bearer '+gAccessToken,'Content-Type':'multipart/related; boundary='+boundary},
-      body,
+      body,signal:AbortSignal.timeout(60000),
     });
     if(!r.ok)throw new Error('Upload failed: '+r.status);
     const result=await r.json();
@@ -20962,9 +20973,11 @@ async function syncToDrive(auto){
     localStorage.setItem('forge_last_sync',now);
     document.getElementById('sync-last-synced').textContent='Last synced: '+new Date(now).toLocaleString();
     statusEl.textContent='✓ Backed up to Google Drive successfully.';
+    setSyncFailed('');
   }catch(e){
     console.error(e);
     statusEl.textContent='Backup failed: '+e.message;
+    setSyncFailed(/401/.test(e.message)?'Google sign-in expired.':e.name==='TimeoutError'?'Google Drive took too long to respond.':'The upload failed.');
   }finally{
     setSyncButtonsBusy(false);
   }
@@ -21035,10 +21048,19 @@ function toggleAutoSync(checked){
 }
 
 // Called from confirmFinishWorkout if auto-sync is enabled
+function driveTokenOk(){return !!gAccessToken&&Date.now()<+(localStorage.getItem('forge_g_token_exp')||0)-60000;}
+function setSyncFailed(msg){
+  if(msg)localStorage.setItem('forge_sync_failed',msg);else localStorage.removeItem('forge_sync_failed');
+  renderBackupWarning();
+}
+function retryDriveBackup(){
+  if(driveTokenOk()){syncToDrive(false);return;}
+  if(!gTokenClient)initGoogleSync();
+  googleSignIn();
+}
 function maybeAutoSync(){
-  if(gAccessToken&&localStorage.getItem('forge_auto_sync')==='1'){
-    syncToDrive(true);
-  }
+  if(localStorage.getItem('forge_auto_sync')!=='1')return;
+  if(driveTokenOk())syncToDrive(true);else setSyncFailed('Google sign-in expired.');
 }
 
 
@@ -21280,18 +21302,23 @@ function openModal(id){
   // already tracked for the back-button/swipe-dismiss logic below) makes "opened most recently" the
   // actual rule, independent of DOM order — fixes this report and any future modal-opens-modal case.
   el.style.zIndex=200+modalStack.length;
-  el.addEventListener('click',e=>{if(e.target===el)requestCloseModal(id);},{once:true});
+  el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');el.tabIndex=-1;
+  const title=el.querySelector('.modal-title');if(title)el.setAttribute('aria-label',title.textContent);
+  el._returnFocus=document.activeElement;
+  setTimeout(()=>{if(el.classList.contains('open')&&!el.contains(document.activeElement))el.focus({preventScroll:true});},50);
   modalStack.push(id);
   if(skipNextPopstate>0)pendingHistoryPush.push(id);
   else history.pushState({forgeModal:id},'');
 }
 // A few modals hold unsaved work; backdrop taps, swipe-to-dismiss and the phone's back gesture go through this so they can ask first (explicit Cancel/Save buttons call closeModal directly).
 function modalCloseGuardFor(id){return id==='modal-edit-routine'?routineEditGuardOk:null;}
+document.addEventListener('click',e=>{const id=e.target.id;if(id&&e.target.classList.contains('open')&&modalStack[modalStack.length-1]===id)requestCloseModal(id);});
 function requestCloseModal(id){const g=modalCloseGuardFor(id);if(g&&!g())return;closeModal(id);}
 function closeModal(id){
   const el=document.getElementById(id);
   if(!el||!el.classList.contains('open'))return;
   el.classList.remove('open');
+  if(el._returnFocus&&el._returnFocus.isConnected&&el._returnFocus!==document.body)el._returnFocus.focus({preventScroll:true});
   el.style.zIndex=''; // reset — the next open recalculates fresh off modalStack's depth at that time
   const idx=modalStack.lastIndexOf(id);
   if(idx!==-1){
@@ -21393,7 +21420,8 @@ function escHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').
 // static-element handler registrations, window/document listeners and the swipe-to-dismiss IIFE). Each render stays
 // individually try/catch-isolated so one failing render can never take down the others.
 mevBootReady=true; // from here on the alert engine may run
-[renderRoutinesList,renderExerciseDB,renderHistory,renderReview].forEach(fn=>{
+try{navigator.storage?.persist?.().catch(()=>{});}catch(_e){}
+[renderRoutinesList].forEach(fn=>{
   try{fn();}catch(e){console.error(fn.name+' failed during startup:',e);}
 });
 // MEV ALERTS + NTFY wiring (2026-11-27): coming back to the app refreshes the Home warning and re-checks the reminder plan (time has moved
