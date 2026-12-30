@@ -266,7 +266,21 @@ body.kp-open .timer-bar>div:first-child *{font-size:15px!important;margin:0!impo
 .modal-handle{width:100%;height:36px;position:relative;cursor:grab;touch-action:none;}
 .modal-handle::after{content:'';position:absolute;top:12px;left:50%;transform:translateX(-50%);width:40px;height:4px;background:var(--border);border-radius:2px;}
 .modal-title{font-family:'Bebas Neue',sans-serif;font-size:22px;letter-spacing:1.5px;padding:14px 20px 4px;}
-.modal-body{padding:12px 20px 20px;}.modal-actions{display:flex;gap:10px;padding:0 20px 8px;}
+.modal-body{padding:12px 20px 20px;}
+#modal-switch-exercise .modal{display:flex;flex-direction:column;overflow:hidden;height:92vh;}
+#modal-switch-exercise .modal>*{flex-shrink:0;}
+#modal-switch-exercise .modal-body,#switch-ex-candidate-list{display:flex;flex-direction:column;flex:1 1 0;min-height:0;}
+#modal-switch-exercise .modal-body{padding-bottom:8px;}
+#switch-ex-help{display:none;}
+.swap-pinned input{width:100%;min-height:44px;}
+.swap-chips{display:flex;gap:6px;overflow-x:auto;margin:8px 0;}
+.swap-chips .sort-chip{min-height:36px;}
+#swap-scroll{flex:1;overflow-y:auto;min-height:0;}
+.swap-h{font-size:11px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:var(--accent);border-bottom:1px solid var(--border);padding:16px 4px 6px;}
+.swap-row{display:block;width:100%;text-align:left;background:none;border:0;color:inherit;font:inherit;padding:10px 4px;min-height:44px;}
+.swap-row.sub{padding-left:18px;}
+.swap-row-top{display:flex;justify-content:space-between;gap:8px;}
+.swap-row>.small{display:block;}.modal-actions{display:flex;gap:10px;padding:0 20px 8px;}
 .soreness-row{display:flex;flex-direction:column;padding:10px 0;border-bottom:1px solid var(--border);gap:6px;}
 .soreness-row:last-child{border-bottom:none;}
 .soreness-scale{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;}
@@ -958,7 +972,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-30.3</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-30.5</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -3299,6 +3313,37 @@ function repsMetricOf(s){
   return(s.repsL!=null||s.repsR!=null)?Math.min(s.repsL||0,s.repsR||0):(s.reps||0);
 }
 
+// ── SHARED SET RULES (2026-12-30) ──
+// PR sets: normal, To Failure, 1RM. Volume sets (1 full set each): those plus Back-Off.
+function isPRSet(s){return!!s&&(!s.type||s.type==='normal'||s.type==='failure'||s.type==='1rm');}
+function isVolumeSet(s){return isPRSet(s)||(!!s&&s.type==='back');}
+// One PR rule for the pop-up, row highlight and History: beat the best weight or estimated 1RM so far.
+// base={bw,bo} from EARLIER sessions; an exercise with no earlier record gets no PR.
+function prFlagsForSets(sets,base){
+  let bw=base.bw||0,bo=base.bo||0;
+  const had=bw>0||bo>0;
+  return(sets||[]).map(s=>{
+    if(!isPRSet(s)||!s.done)return false;
+    const w=s.weight||0,o=calcORM(w,repsMetricOf(s));
+    const pr=had&&w>0&&(w>bw||o>bo);
+    if(w>bw)bw=w;if(o>bo)bo=o;
+    return pr;
+  });
+}
+function livePRFlags(exId,sets){const p=getPR(exId);return prFlagsForSets(sets,{bw:p.weight,bo:p.orm});}
+// An unticked set was never performed: keep its slot (set count, type) but take the numbers from the
+// nearest ticked set of the same type, so it can't drive next time's target.
+function fillUnticked(sets){
+  const t=s=>(s&&s.type)||'normal';
+  return(sets||[]).map((s,i)=>{
+    if(!s||s.done)return s;
+    let src=null;
+    for(let j=i-1;j>=0&&!src;j--)if(sets[j]&&sets[j].done&&t(sets[j])===t(s))src=sets[j];
+    for(let j=i+1;j<sets.length&&!src;j++)if(sets[j]&&sets[j].done&&t(sets[j])===t(s))src=sets[j];
+    return src?{...s,weight:src.weight,reps:src.reps,repsL:src.repsL,repsR:src.repsR,rpe:src.rpe}:s;
+  });
+}
+
 // ── PR DETECTION ──
 let prCache={};
 function invalidatePRCache(){prCache={};}
@@ -3319,16 +3364,12 @@ function getLastLoggedSetCount(exId,fallback){
   }
   return fallback;
 }
-function getLastLoggedDisplayStr(exId,isBW){
-  for(const w of state.history||[]){
-    if(!w)continue;
-    const f=(w.exercises||[]).find(e=>e&&e.exId===exId);
-    if(!f)continue;
-    const done=(f.sets||[]).filter(s=>s&&s.done);
-    if(!done.length)return'';
-    return isBW?Math.max(...done.map(s=>repsMetricOf(s)))+' reps':Math.max(...done.map(s=>s.weight||0))+'kg';
-  }
-  return'';
+function getLastLoggedDisplayStr(exId,isBW,routineId){
+  const done=getLastSets(exId,routineId).filter(x=>x&&x.done);
+  const best=pickBestWorkingSet(done)||done[0];
+  if(!best)return'';
+  const reps=repsMetricOf(best);
+  return isBW||!best.weight?reps+' reps':best.weight+'kg \u00d7 '+reps;
 }
 function getRoutine(id){return state.routines.find(r=>r.id===id);}
 // Personal Records section, Review tab (2026-08-15, user's request — PRs were only ever visible
@@ -3340,7 +3381,7 @@ function getAllExercisePRs(){
   const exIds=new Set();
   (state.history||[]).forEach(w=>{
     (w&&w.exercises||[]).forEach(ex=>{
-      if(ex&&(ex.sets||[]).some(s=>s&&s.done&&(!s.type||s.type==='normal')))exIds.add(ex.exId);
+      if(ex&&(ex.sets||[]).some(s=>s&&s.done&&isPRSet(s)))exIds.add(ex.exId);
     });
   });
   const byMuscle={};
@@ -3368,7 +3409,7 @@ function getPR(exId){
     // Only a genuine top-set effort counts as a record — a dropset or myo-rep set chases extra
     // reps via fatigue/rest-pause rather than a fresh max attempt, same standard as
     // getSessionsForExercise/getWeeklyMuscleVolume.
-    (ex.sets||[]).filter(s=>s&&s.done&&(!s.type||s.type==='normal')).forEach(s=>{
+    (ex.sets||[]).filter(s=>s&&s.done&&isPRSet(s)).forEach(s=>{
       if((s.weight||0)>bw)bw=s.weight||0;
       const r=repsMetricOf(s);
       if(r>br)br=r;
@@ -3395,7 +3436,7 @@ function getLastSets(exId,routineId){
     // untouched session to the real last time it was actually trained. Now requires at least one
     // done set before a workout counts as this exercise's last real session.
     if(ex&&ex.sets&&ex.sets.some(s=>s.done)){
-      const mapped=ex.sets.map(s=>({...s,useRIR:!!ex.useRIR}));
+      const mapped=fillUnticked(ex.sets).map(s=>({...s,useRIR:!!ex.useRIR}));
       if(routineId&&w.routineId===routineId)return mapped;
       if(!fallback)fallback=mapped;
     }
@@ -6427,7 +6468,7 @@ function reassessMuscleLandmark(m,muscle){
     const wk=Math.floor(new Date(w.date).getTime()/(7*864e5));
     (w.exercises||[]).forEach(ex=>{
       const exData=getExercise(ex.exId);if(!exData||exData.muscle!==muscle)return;
-      perWeek[wk]=(perWeek[wk]||0)+ex.sets.filter(s=>s.done&&(!s.type||s.type==='normal')).length;
+      perWeek[wk]=(perWeek[wk]||0)+ex.sets.filter(s=>s.done&&isVolumeSet(s)).length;
       if(ex.feedback&&ex.feedback.jointPain>=2)anyJointPain=true;
     });
     if(w.sorenessImpact&&w.sorenessImpact[muscle]===2)anyHold=true;
@@ -6463,7 +6504,7 @@ function reassessVolumeLandmarks(m){
       const wk=Math.floor(new Date(w.date).getTime()/(7*864e5));
       (w.exercises||[]).forEach(ex=>{
         const exData=getExercise(ex.exId);if(!exData||exData.muscle!==muscle)return;
-        perWeek[wk]=(perWeek[wk]||0)+ex.sets.filter(s=>s.done&&(!s.type||s.type==='normal')).length;
+        perWeek[wk]=(perWeek[wk]||0)+ex.sets.filter(s=>s.done&&isVolumeSet(s)).length;
         if(ex.feedback&&ex.feedback.jointPain>=2)anyJointPain=true;
       });
       if(w.sorenessImpact&&w.sorenessImpact[muscle]===2)anyHold=true;
@@ -9599,7 +9640,7 @@ function openGymSetupPreview(i){
       const ex=getExercise(id);if(!ex)return'';
       const color=MUSCLE_COLORS[ex.muscle]||'#aaa';
       let lastStr='';
-      lastStr=getLastLoggedDisplayStr(id,ex.bw==='bw');
+      lastStr=getLastLoggedDisplayStr(id,ex.bw==='bw',r.id);
       const sc=seedByExId[id]!=null?seedByExId[id]:3;
       const setupBits=[];
       if(ex.machine)setupBits.push(ex.machine);
@@ -9655,7 +9696,7 @@ function openRoutineDetail(i){
       const ex=getExercise(id);if(!ex)return'';
       const color=MUSCLE_COLORS[ex.muscle]||'#aaa';
       let lastStr='';
-      lastStr=getLastLoggedDisplayStr(id,ex.bw==='bw');
+      lastStr=getLastLoggedDisplayStr(id,ex.bw==='bw',r.id);
       const pr=getPR(id);
       const injured=isExerciseInjured(id);
       return'<div class="rd-ex-row"'+(injured?' style="opacity:0.7"':'')+'>'
@@ -10609,7 +10650,7 @@ function toggleWorkoutMore(open){
 // 2026-12-24: the finish screen leads with what went well, compared with history (this workout isn't saved yet).
 function ICO(n){const P={"target": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><circle cx=\"12\" cy=\"12\" r=\"4\"/>", "pin": "<path d=\"M9 4h6l-1 6 3 3H7l3-3zM12 13v7\"/>", "swap": "<path d=\"M4 8h14l-4-4M20 16H6l4 4\"/>", "edit": "<path d=\"M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3\"/>", "timer": "<circle cx=\"12\" cy=\"13\" r=\"8\"/><path d=\"M12 9v4l3 2M10 2h4\"/>", "bolt": "<path d=\"M13 3L5 14h6l-1 7 8-11h-6z\"/>", "stretch": "<circle cx=\"12\" cy=\"5\" r=\"2\"/><path d=\"M4 9l8 2 8-2M12 11v4l-4 6M12 15l4 6\"/>", "link": "<path d=\"M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1\"/>", "pause": "<path d=\"M9 5v14M15 5v14\"/>", "chart": "<path d=\"M4 20V4M4 20h16M8 16v-4M13 16V8M18 16v-7\"/>"};return'<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">'+P[n]+'</svg>';}
 function getFinishHighlightsHtml(){
-  const top=sets=>sets.filter(t=>t.done&&t.type!=='warmup').reduce((b,t)=>{const w=parseFloat(t.weight)||0,r=repsMetricOf(t)||0,v=w?calcORM(w,r):r;return!b||v>b.v?{v,w,r}:b;},null);
+  const top=sets=>sets.filter(t=>t.done&&isPRSet(t)).reduce((b,t)=>{const w=parseFloat(t.weight)||0,r=repsMetricOf(t)||0,v=w?calcORM(w,r):r;return!b||v>b.v?{v,w,r}:b;},null);
   const lines=[];
   activeWorkout.exercises.forEach(ex=>{
     const d=getExercise(ex.exId),now=d&&top(ex.sets||[]);if(!now)return;
@@ -10887,7 +10928,7 @@ function getNormalSetAtSessionsAgo(exId,normalIdx,n,routineId){
     // exercise, or a skipped/ran-out-of-time exercise silently shifts every later lookback by one.
     if(ex&&ex.sets&&ex.sets.some(s=>s.done)){
       if(count===n){
-        const normal=ex.sets.filter(s=>!s.type||s.type==='normal');
+        const normal=fillUnticked(ex.sets).filter(s=>!s.type||s.type==='normal');
         const s=normal[normalIdx]||normal[normal.length-1];
         return s?{...s,useRIR:!!ex.useRIR}:null;
       }
@@ -10945,7 +10986,7 @@ function getSetAtSessionsAgo(exId,setIdx,n,routineId){
     // Same fix as getLastSets (2026-09-11, user-reported) — see its comment.
     if(ex&&ex.sets&&ex.sets.some(s=>s.done)){
       if(count===n){
-        const s=ex.sets[setIdx]||ex.sets[ex.sets.length-1];
+        const filled=fillUnticked(ex.sets),s=filled[setIdx]||filled[filled.length-1];
         return s?{...s,useRIR:!!ex.useRIR}:null;
       }
       count++;
@@ -11228,8 +11269,9 @@ function getSetTrend(exId,workoutEx,setIdx,routineId){
   const isUni=!!exData.uni;
   const liveSet={...set,useRIR:!!(workoutEx&&workoutEx.useRIR)}; // tag with the mode active right now
   const sessions=getSessionsForExercise(exId,2,routineId); // [mostRecentPast, olderPast] — each set already tagged with its own mode
-  const p1=sessions[0]?sessions[0][setIdx]:null;
-  const p0=sessions[1]?sessions[1][setIdx]:null;
+  const nIdx=workoutEx.sets.slice(0,setIdx).filter(s=>!s.type||s.type==='normal').length; // past sessions are normal sets only
+  const p1=sessions[0]?sessions[0][nIdx]:null;
+  const p0=sessions[1]?sessions[1][nIdx]:null;
   const points=[];
   if(p0)points.push(p0);
   if(p1)points.push(p1);
@@ -11761,7 +11803,43 @@ function swapProfile(e){
   t.angle=(n.match(/incline|decline|overhead|seated|lying|standing/)||[''])[0];
   t.bias=/romanian|stiff|incline.*curl|overhead.*extension|fly|pullover|deficit|seated.*leg curl|preacher|sissy|standing.*calf/.test(n)?'stretch':/kickback|hip thrust|leg extension|lateral raise|face pull|concentration/.test(n)?'short':'mid';
   t.axial=/deadlift|squat(?!.*(hack|machine))|good morning|bent over|pendlay/.test(n);
+  t.variants=swapVariants(e);
+  t.base=swapBase(e);
   return t;
+}
+// Stance/grip variants. A judgement call, not measured data: 'f' leans to the front of the muscle, 'r' to the rear.
+const SWAP_LEAN={front:'f','high bar':'f',goblet:'f',close:'f',narrow:'f','heel elevated':'f','low bar':'r',sumo:'r',wide:'r',high:'r','foot elevated':'r'};
+function swapVariants(e){
+  const known=new Set();(EXERCISE_CATALOGUE[e.muscle]||[]).forEach(c=>[...(c.position||[]),...(c.grip||[])].forEach(x=>known.add(x.toLowerCase())));
+  return[...new Set([...(e.name||'').split(' \u00b7 '),e.position||'',e.grip||''].map(x=>x.toLowerCase()).filter(x=>x!=='standard'&&known.has(x)))].sort();
+}
+// Points off: same variant 0, same lean 2, unclear 3, opposite lean 6, different movement 3.
+function swapVariantGap(a,b){
+  if(a.pattern!==b.pattern)return 3;
+  // A different movement (hack squat for squat) is never as close as another stance of the same one.
+  const other=a.base!==b.base?5:0;
+  if(a.variants.join()===b.variants.join())return other;
+  const lean=p=>p.variants.map(v=>SWAP_LEAN[v]).find(Boolean),x=lean(a),y=lean(b);
+  return other+(x&&y?(x===y?2:6):3);
+}
+// Catalogue stances that don't exist with that equipment.
+const CATALOGUE_POSITIONS={
+  Squat:{Barbell:['High Bar','Low Bar','Front','Sumo','Pause'],Dumbbell:['Goblet','Front','Sumo','Pause'],'Smith Machine':['High Bar','Front','Sumo','Pause'],Machine:['','Sumo','Pause'],Bodyweight:['','Sumo','Pause']},
+  Deadlift:{'Trap Bar':['Conventional']},
+  Row:{Barbell:['Bent Over','Pendlay','Chest Supported'],'Smith Machine':['Bent Over','Pendlay'],Dumbbell:['Bent Over','Chest Supported'],Cable:['Bent Over','High','Mid','Low'],Machine:['High','Mid','Low','Chest Supported']},
+  'Overhead Press':{Barbell:['Standing','Seated'],Machine:['Standing','Seated'],'Smith Machine':['Standing','Seated']},
+  Curl:{Barbell:['Standard','Preacher','Spider'],'EZ Bar':['Standard','Preacher','Spider'],Dumbbell:['Standard','Incline','Preacher','Spider','Concentration','Cross Body'],Cable:['Standard','Incline','Preacher','Bayesian','Concentration','Cross Body'],Machine:['Standard','Preacher'],'Resistance Band':['Standard','Concentration']},
+  'Lateral Raise':{Machine:['Standard']},
+  'Rear Delt Fly':{Machine:['']}
+};
+function catPositions(c,eq){
+  const list=(CATALOGUE_POSITIONS[c.name]||{})[eq];
+  return list||c.position||[''];
+}
+// Picker chips: drop catalogue stances that don't fit the chosen equipment; your own additions stay.
+function fitPositions(def,eq,options){
+  const list=(CATALOGUE_POSITIONS[def.name]||{})[eq];
+  return list?options.filter(p=>list.includes(p)||!(def.position||[]).includes(p)):options;
 }
 // 0-100. Weights follow priority: muscles 50, type 20, equipment 14, pattern+angle 8, resistance profile 5, stability 3.
 function swapScore(a,b){
@@ -11769,15 +11847,16 @@ function swapScore(a,b){
   new Set([...Object.keys(a.vec),...Object.keys(b.vec)]).forEach(m=>{lo+=Math.min(a.vec[m]||0,b.vec[m]||0);hi+=Math.max(a.vec[m]||0,b.vec[m]||0);});
   return 50*lo/(hi||1)+(a.compound===b.compound?20:0)+(a.eq===b.eq?14:SWAP_FAMILY[a.eq]===SWAP_FAMILY[b.eq]?7:0)
     +(a.pattern===b.pattern?(a.angle===b.angle?8:6):0)+(a.bias===b.bias?5:a.bias==='mid'||b.bias==='mid'?2:0)
-    +3-Math.abs((SWAP_STABILITY[a.eq]||1)-(SWAP_STABILITY[b.eq]||1))*1.5;
+    +3-Math.abs((SWAP_STABILITY[a.eq]||1)-(SWAP_STABILITY[b.eq]||1))*1.5
+    -swapVariantGap(a,b);
 }
-function swapSections(exId){
+function swapCandidates(exId){
   const orig=getExercise(exId),a=swapProfile(orig),inUse=new Set(activeWorkout.exercises.map(e=>e.exId));
   const others=activeWorkout.exercises.filter(e=>e.exId!==exId).map(e=>getExercise(e.exId)).filter(Boolean).map(swapProfile);
   const logged=new Set();(state.history||[]).forEach(w=>((w&&w.exercises)||[]).forEach(e=>{if(e&&(e.sets||[]).some(x=>x.done))logged.add(e.exId);}));
   const make=(e,id,cat)=>{
     const b=swapProfile(e);
-    if(b.muscle!==a.muscle||inUse.has(id)||(!cat&&(e.hidden||isExerciseInjured(id))))return null;
+    if(b.muscle!==a.muscle||inUse.has(id)||(e.name===orig.name&&(e.machine||'')===a.eq)||(!cat&&(e.hidden||isExerciseInjured(id))))return null;
     if(swapMode==='busy'&&b.eq===a.eq)return null;
     let score=swapScore(a,b),rank=score;const notes=[];
     if(swapMode==='feel'){if(b.pattern===a.pattern&&b.eq===a.eq)rank-=20;rank+=((SWAP_STABILITY[b.eq]||1)-1)*5;}
@@ -11792,18 +11871,12 @@ function swapSections(exId){
   const pool=new Set(state.autoRoutinePool&&state.autoRoutinePool.length?state.autoRoutinePool:(state.routines||[]).flatMap(r=>r.exerciseIds||[]));
   const same=c=>{const k=new Set([...Object.keys(a.vec),...Object.keys(c.b.vec)]);return[...k].every(m=>a.vec[m]!=null&&c.b.vec[m]!=null&&Math.abs(a.vec[m]-c.b.vec[m])<=0.15);};
   const cat=[];
-  (EXERCISE_CATALOGUE[a.muscle]||[]).forEach(c=>(c.equipment||['']).forEach(eq=>(c.position||['']).forEach(pos=>{
+  (EXERCISE_CATALOGUE[a.muscle]||[]).forEach(c=>(c.equipment||['']).forEach(eq=>catPositions(c,eq).forEach(pos=>{
     if(state.exercises.some(e=>e.muscle===a.muscle&&e.name.startsWith(c.name)&&(e.machine||'')===eq&&(e.position||'')===pos))return;
     const e={muscle:a.muscle,name:[c.name,eq,pos].filter(Boolean).join(' \u00b7 '),machine:eq,position:pos,secondary:guessSecondaryMuscle(a.muscle,c.name)};
     const x=make(e,'cat:'+cat.length,{base:c.name,eq,pos});if(x)cat.push(x);
   })));
-  const seen=new Set(),take=(list,n)=>list.filter(c=>!seen.has(c.id)).sort((x,y)=>y.rank-x.rank).slice(0,n).map(c=>(seen.add(c.id),c));
-  return[
-    ['auto','Auto-Routine matches',take(all.filter(c=>pool.has(c.id)),5)],
-    ['exact','Previously used: same main + fractional',take(all.filter(c=>logged.has(c.id)&&same(c)))],
-    ['main','Previously used: same main muscle',take(all.filter(c=>logged.has(c.id)))],
-    ['every','All exercises: '+a.muscle,take([...all,...cat])]
-  ];
+  return{a,all:[...all,...cat],logged,pool};
 }
 function swapViaPicker(){
   closeModal('modal-switch-exercise');
@@ -11815,25 +11888,74 @@ function swapFromPicker(id){
   closeModal('modal-add-exercise');
   if(cur&&cur.exId!==id)confirmExerciseSwitch(id);
 }
-function swapRow(c){
-  const info=[c.b.eq,c.b.compound?'Compound':'Isolation',c.b.bias==='stretch'?'stretch-biased':'',c.cat?'new':'',...(c.notes||[])].filter(Boolean).join(' \u00b7 ');
-  return '<button type="button" class="r-dropdown-item" data-id="'+escHtml(c.id)+'" style="display:block;width:100%;text-align:left;background:none;border:0;color:inherit;font:inherit;padding:10px 4px;min-height:44px"><div style="display:flex;justify-content:space-between;gap:8px"><span class="bold">'+escHtml(c.e.name)+'</span>'+(c.score!=null?'<span class="small text3">'+Math.round(c.score)+'%</span>':'')+'</div><div class="small text3">'+escHtml(info)+'</div></button>';
+function swapBase(e){
+  const hit=(EXERCISE_CATALOGUE[e.muscle]||[]).filter(c=>e.name===c.name||e.name.startsWith(c.name+' \u00b7 ')).sort((x,y)=>y.name.length-x.name.length)[0];
+  return hit?hit.name:e.name.split(' \u00b7 ')[0];
+}
+// Name without the equipment (shown underneath instead) or "Unilateral".
+function swapTitle(e){return e.name.split(' \u00b7 ').filter(x=>x!==e.machine&&x!=='Unilateral').join(' \u00b7 ')||e.name;}
+function swapLast(id){
+  for(const w of state.history||[]){
+    const ex=((w&&w.exercises)||[]).find(e=>e&&e.exId===id),done=ex?(ex.sets||[]).filter(x=>x.done):[];
+    if(!done.length)continue;
+    const reps=x=>Number(x.reps||x.repsL)||0,best=done.slice().sort((x,y)=>(Number(y.weight)||0)-(Number(x.weight)||0)||reps(y)-reps(x))[0];
+    return 'last '+(Number(best.weight)?best.weight+'kg \u00d7 '+reps(best):reps(best)+' reps');
+  }
+  return '';
+}
+function swapRow(c,o){
+  o=o||{};
+  const info=[c.b.eq,c.b.compound?'Compound':'Isolation',c.e.uni?'Unilateral':'',o.count?o.count+' variations':'',c.cat&&!o.count&&!o.last?'new':'',o.last,o.reason,...(o.count?[]:c.notes||[])].filter(Boolean).join(' \u00b7 ');
+  return '<button type="button" class="swap-row'+(o.sub?' sub':'')+'" '+(o.group!=null?'data-group="'+o.group+'" aria-expanded="'+!!o.open+'"':'data-id="'+escHtml(c.id)+'"')+'><span class="swap-row-top"><span class="bold">'+escHtml(o.title||swapTitle(c.e))+(o.group!=null?' <span class="text3">'+(o.open?'\u25be':'\u25b8')+'</span>':'')+'</span>'+(c.score!=null?'<span class="small text3">'+Math.round(c.score)+'%</span>':'')+'</span><span class="small text3">'+escHtml(info)+'</span></button>';
+}
+// One entry per movement + equipment, variants inside, best first.
+function swapGroups(list){
+  const m=new Map();
+  list.slice().sort((x,y)=>y.rank-x.rank).forEach(c=>{const base=swapBase(c.e),k=base+'|'+c.b.eq;if(!m.has(k))m.set(k,{k,base,items:[]});m.get(k).items.push(c);});
+  return[...m.values()];
+}
+function swapGroupHtml(g,i){
+  if(g.items.length===1)return swapRow(g.items[0]);
+  const open=!!swapOpen[g.k];
+  return swapRow({...g.items[0],score:Math.max(...g.items.map(c=>c.score))},{group:i,open,title:g.base,count:g.items.length})+(open?g.items.map(c=>swapRow(c,{sub:true})).join(''):'');
 }
 function renderSwapList(exId){
-  const list=document.getElementById('switch-ex-candidate-list'),secs=swapSections(exId),byId={};
-  secs.forEach(s=>s[2].forEach(c=>byId[c.id]=c));
-  const mu=getExercise(exId).muscle,logged=(state.history||[]).some(w=>((w&&w.exercises)||[]).some(e=>e&&(getExercise(e.exId)||{}).muscle===mu&&(e.sets||[]).some(x=>x.done)));
-  list.innerHTML='<div style="display:flex;gap:6px;flex-wrap:wrap">'+[['any','Any reason'],['busy','Equipment taken'],['feel','Joint / not feeling it']].map(m=>'<button type="button" class="sort-chip'+(swapMode===m[0]?' active':'')+'" aria-pressed="'+(swapMode===m[0])+'" data-mode="'+m[0]+'">'+m[1]+'</button>').join('')+'</div>'
-    +'<input placeholder="Search all exercises" aria-label="Search all exercises" style="margin:10px 0 4px;min-height:44px;width:100%"><div id="swap-found"></div><div id="swap-secs">'
-    +(logged?'':'<div class="small text3" style="margin-top:10px">Lists of exercises you\u2019ve used appear once you\u2019ve logged some for this muscle.</div>')+secs.filter(x=>x[2].length).map(([k,title,items])=>'<h4 style="margin:14px 0 2px">'+escHtml(title)+' ('+items.length+')</h4>'+(items.length?(swapOpen[k]?items:items.slice(0,k==='every'&&!logged?10:4)).map(swapRow).join(''):'<div class="small text3">Nothing here'+(k==='exact'||k==='main'?' (or already listed above)':'')+'.</div>')+(items.length>(k==='every'&&!logged?10:4)&&!swapOpen[k]?'<button type="button" class="btn btn-ghost btn-sm" data-more="'+k+'">Show all '+items.length+'</button>':'')).join('')+'</div>'
-    +'<button type="button" class="btn btn-ghost btn-full" style="margin-top:16px;min-height:44px" onclick="swapViaPicker()">None of these? Open the exercise picker</button>';
-  const inp=list.querySelector('input'),found=list.querySelector('#swap-found'),box=list.querySelector('#swap-secs');
-  inp.oninput=()=>{const q=inp.value.trim().toLowerCase(),inUse=new Set(activeWorkout.exercises.map(e=>e.exId));box.style.display=q?'none':'';
-    found.innerHTML=q?state.exercises.filter(e=>!e.hidden&&!inUse.has(e.id)&&e.name.toLowerCase().includes(q)).slice(0,25).map(e=>swapRow({id:e.id,e,b:swapProfile(e)})).join(''):'';};
+  const list=document.getElementById('switch-ex-candidate-list'),{a,all,logged,pool}=swapCandidates(exId),byId={};
+  all.forEach(c=>byId[c.id]=c);
+  const byRank=(x,y)=>y.rank-x.rank,picks=[],seen=new Set();
+  const add=(cands,n)=>cands.sort(byRank).forEach(c=>{const k=swapBase(c.e)+'|'+c.b.eq;if(picks.length<n&&!seen.has(k)){seen.add(k);picks.push(c);}});
+  add(all.filter(c=>logged.has(c.id)),3);
+  add(all.filter(c=>pool.has(c.id)&&c.score>=50),5);
+  add(all.filter(c=>!logged.has(c.id)),5);
+  add(all.slice(),5);
+  const closest=picks.slice().sort((x,y)=>y.score-x.score)[0];
+  const reason=c=>c===closest?'closest match':c.b.bias==='stretch'&&a.bias!=='stretch'?'more stretch':a.axial&&!c.b.axial?'easier on lower back':'';
+  const groups=swapGroups(all),help=document.getElementById('switch-ex-help');
+  const heading=t=>'<div class="swap-h">'+t+'</div>';
+  const old=list.querySelector('#swap-scroll'),top=old?old.scrollTop:0,q0=(list.querySelector('input')||{}).value||'';
+  list.innerHTML='<div class="swap-pinned"><input placeholder="Search all exercises" aria-label="Search all exercises"><div class="swap-chips">'+[['any','Any reason'],['busy','Equipment taken'],['feel','Joint / not feeling it']].map(m=>'<button type="button" class="sort-chip'+(swapMode===m[0]?' active':'')+'" aria-pressed="'+(swapMode===m[0])+'" data-mode="'+m[0]+'">'+m[1]+'</button>').join('')+'</div></div>'
+    +'<div id="swap-scroll"><div class="small text3" style="line-height:1.45">'+escHtml(help?help.textContent:'')+'</div><div id="swap-found"></div><div id="swap-secs">'
+    +heading('Best picks')+picks.map(c=>swapRow(c,{last:swapLast(c.id)||'not done yet',reason:reason(c)})).join('')
+    +(swapOpen.all?heading('All movements ('+groups.length+')')+groups.map(swapGroupHtml).join('')
+      :'<button type="button" class="btn btn-ghost btn-full" data-all="1" style="margin-top:10px;min-height:44px">Browse all '+escHtml(a.muscle)+' ('+groups.length+')</button>')
+    +'</div><button type="button" class="btn btn-ghost btn-full" style="margin-top:12px;min-height:44px" onclick="swapViaPicker()">None of these? Open the exercise picker</button></div>';
+  const inp=list.querySelector('input'),scroll=list.querySelector('#swap-scroll'),found=list.querySelector('#swap-found'),box=list.querySelector('#swap-secs');
+  let shown=groups;
+  const search=()=>{
+    const words=inp.value.trim().toLowerCase().split(/\s+/).filter(Boolean);box.style.display=words.length?'none':'';
+    if(!words.length){found.innerHTML='';shown=groups;return;}
+    const hit=t=>words.every(w=>t.toLowerCase().includes(w)),inUse=new Set(activeWorkout.exercises.map(e=>e.exId));
+    shown=swapGroups(all.filter(c=>hit(c.e.name+' '+c.b.eq)));
+    // Other muscles: only exercises already saved (no match score across muscles).
+    const other=state.exercises.filter(e=>e.muscle!==a.muscle&&!e.hidden&&!inUse.has(e.id)&&hit(e.name)).slice(0,15);
+    found.innerHTML=shown.map(swapGroupHtml).join('')+other.map(e=>swapRow({id:e.id,e,b:swapProfile(e)},{reason:e.muscle})).join('')||'<div class="small text3" style="padding:12px 4px">No matches.</div>';
+  };
+  inp.value=q0;inp.oninput=search;search();scroll.scrollTop=top;
   list.onclick=ev=>{
-    const t=ev.target.closest('[data-mode],[data-more],[data-id]');if(!t)return;
+    const t=ev.target.closest('[data-mode],[data-all],[data-group],[data-id]');if(!t)return;
     if(t.dataset.mode){swapMode=t.dataset.mode;renderSwapList(exId);}
-    else if(t.dataset.more){swapOpen[t.dataset.more]=true;renderSwapList(exId);}
+    else if(t.dataset.all){swapOpen.all=true;renderSwapList(exId);}
+    else if(t.dataset.group!=null){const g=shown[t.dataset.group];swapOpen[g.k]=!swapOpen[g.k];renderSwapList(exId);}
     else{let id=t.dataset.id;const c=byId[id];
       if(c&&c.cat)id=resolveExercise(c.e.muscle,c.cat.base,c.cat.eq,c.cat.pos,'',false).id;
       confirmExerciseSwitch(id);}
@@ -12439,7 +12561,7 @@ function getAutoRoutineMuscleExposuresSince(muscle,sinceISO){
     if(new Date(w.date).getTime()<since)return;
     const hit=(w.exercises||[]).some(ex=>{
       const exData=getExercise(ex.exId);
-      return exData&&exData.muscle===muscle&&(ex.sets||[]).some(s=>s&&s.done&&(!s.type||s.type==='normal'));
+      return exData&&exData.muscle===muscle&&(ex.sets||[]).some(s=>s&&s.done&&isVolumeSet(s));
     });
     if(hit)n++;
   });
@@ -15384,13 +15506,14 @@ function renderSets(exIdx){
   // increment this at all — they render as their own "Burst N — extends #X" rows below, never a
   // numbered <tr> in this loop.
   let displayNum=0,lastWasDropset=false;
+  const prFlags=livePRFlags(ex.exId,ex.sets);
   ex.sets.forEach((set,setIdx)=>{
     if(isBW&&set.weight){set.weight=0;set.autoWeight=false;} // reps-only exercise: weight box is hidden, so a stray carried-over kg must not be logged
     if(!(set.type==='dropset'&&lastWasDropset))displayNum++;
     lastWasDropset=(set.type==='dropset');
     const tr=document.createElement('tr');
     const prCheckReps=repsMetricOf(set);
-    const isPR=set.done&&set.weight>0&&checkSetForPR(ex.exId,set.weight||0,prCheckReps);
+    const isPR=prFlags[setIdx];
     tr.className='set-row'+(set.done?' completed':'')+(isPR?' pr-row':'');
     tr.id='set-row-'+exIdx+'-'+setIdx;
     const t=SET_TYPES.find(x=>x.id===set.type)||SET_TYPES[0];
@@ -15856,11 +15979,7 @@ function toggleSetDone(exIdx,setIdx){
     // last set, which previously never got highlighted because only the "pre-populate next set"
     // branch above used to trigger a re-render.
     const exId=activeWorkout.exercises[exIdx].exId;
-    const prCheckReps=repsMetricOf(set);
-    const beatenToday=ex.sets.some((x,i)=>i!==setIdx&&x.done&&x.type!=='warmup'&&x.weight>0&&calcORM(x.weight,repsMetricOf(x))>=calcORM(set.weight,prCheckReps)&&x.weight>=set.weight);
-    if(set.weight>0&&set.type!=='warmup'&&!beatenToday&&checkSetForPR(exId,set.weight||0,prCheckReps)){
-      showPRToast(getExercise(exId)?.name||'Exercise');
-    }
+    if(livePRFlags(exId,ex.sets)[setIdx])showPRToast(getExercise(exId)?.name||'Exercise');
   }
   renderSets(exIdx);
   updateWorkoutStats();
@@ -16270,7 +16389,8 @@ function renderEditExChips(){
       if(v!=='Cable')editExState.cablePosition=null;
       if(v!=='Cable'&&v!=='Bench'&&!editExState.showBenchSetup){editExState.benchBack=null;editExState.benchSeat=null;}
     },'e.g. Cable Machine');
-    addOptRow(posWrap,'position',getFieldOptions(s.muscle,def,'position'),s.position,v=>editExState.position=v,'e.g. Incline');
+    if(s.position&&!fitPositions(def,s.equipment,[s.position]).length)editExState.position=s.position=null;
+    addOptRow(posWrap,'position',fitPositions(def,s.equipment,getFieldOptions(s.muscle,def,'position')),s.position,v=>editExState.position=v,'e.g. Incline');
     addOptRow(gripWrap,'grip',getFieldOptions(s.muscle,def,'grip'),s.grip,v=>editExState.grip=v,'e.g. Mixed Grip');
     if(attachWrap)addOptRow(attachWrap,'attachment',getFieldOptions(s.muscle,def,'attachment'),s.attachment,v=>editExState.attachment=v,'e.g. Rope, V-Bar');
     ['Bilateral','Unilateral'].forEach(opt=>{const isUni=opt==='Unilateral';const btn=document.createElement('button');btn.className='sort-chip'+(s.isUni===isUni?' active':'');btn.textContent=opt;btn.onclick=()=>{editExState.isUni=isUni;renderEditExChips();};uniWrap.appendChild(btn);});
@@ -17008,7 +17128,8 @@ function renderPickerStep(){
       hint.innerHTML='<span class="small text2">Showing: '+(eqMode==='home'?'My Gym':'All Equipment')+'</span> \u00b7 <span style="color:var(--accent);font-size:12px;cursor:pointer" onclick="pickerToggleEquipMode()">'+(eqMode==='home'?'Show All':'Show My Gym')+'</span>';
       list.appendChild(hint);
     }
-    section('Position / Variation','position',getFieldOptions(muscle,ex,'position'),pickerState.position,v=>pickerState.position=v);
+    if(pickerState.position&&!fitPositions(ex,pickerState.equipment,[pickerState.position]).length)pickerState.position=null;
+    section('Position / Variation','position',fitPositions(ex,pickerState.equipment,getFieldOptions(muscle,ex,'position')),pickerState.position,v=>pickerState.position=v);
     section('Grip','grip',getFieldOptions(muscle,ex,'grip'),pickerState.grip,v=>pickerState.grip=v);
     section('Attachment','attachment',getFieldOptions(muscle,ex,'attachment'),pickerState.attachment,v=>pickerState.attachment=v);
     (store.custom||[]).forEach(cat=>{
@@ -17604,7 +17725,7 @@ function getExerciseSessionHistory(exId){
   (state.history||[]).forEach(w=>{
     (w&&w.exercises||[]).forEach(ex=>{
       if(!ex||ex.exId!==exId)return;
-      const doneSets=(ex.sets||[]).filter(s=>s&&s.done&&(!s.type||s.type==='normal'));
+      const doneSets=(ex.sets||[]).filter(s=>s&&s.done&&isPRSet(s));
       if(!doneSets.length)return;
       sessions.push({date:w.date,sets:doneSets.map(s=>({weight:s.weight||0,reps:repsMetricOf(s),orm:calcORM(s.weight||0,repsMetricOf(s)),repsL:s.repsL,repsR:s.repsR}))});
     });
@@ -17641,7 +17762,7 @@ function getExerciseBestPerformances(exId,limit){
       if(!ex||ex.exId!==exId)return;
       let best=null;
       (ex.sets||[]).forEach(s=>{
-        if(!s||!s.done||(s.type&&s.type!=='normal'))return;
+        if(!s||!s.done||!isPRSet(s))return;
         const reps=repsMetricOf(s);if(reps<1)return;
         const weight=s.weight||0;
         const orm=calcORM(weight,reps);
@@ -17686,7 +17807,7 @@ function getExerciseMaxSessionVolume(exId){
   (state.history||[]).forEach(w=>{
     (w&&w.exercises||[]).forEach(ex=>{
       if(!ex||ex.exId!==exId)return;
-      const vol=(ex.sets||[]).filter(s=>s&&s.done&&(!s.type||s.type==='normal')).reduce((a,s)=>a+(s.weight||0)*(repsMetricOf(s)||0),0);
+      const vol=(ex.sets||[]).filter(s=>s&&s.done&&isPRSet(s)).reduce((a,s)=>a+(s.weight||0)*(repsMetricOf(s)||0),0);
       if(vol>max)max=vol;
     });
   });
@@ -17854,7 +17975,7 @@ function renderProgressChart(){
     +'<div class="week-stat" style="flex:1"><div class="week-stat-val" style="color:'+(parseFloat(pct)>=0?'var(--green)':'var(--red)')+'">'+(parseFloat(pct)>=0?'+':'')+pct+'%</div><div class="week-stat-lbl">Progress</div></div>'
     +'<div class="week-stat" style="flex:1"><div class="week-stat-val">'+points.length+'</div><div class="week-stat-lbl">Sessions</div></div></div>';
   let latestSets=[];
-  for(let i=(state.history||[]).length-1;i>=0;i--){const w=state.history[i];const f=(w&&w.exercises||[]).find(e=>e&&e.exId===progressExId);if(f){latestSets=(f.sets||[]).filter(s=>s&&s.done);break;}}
+  for(let i=0;i<(state.history||[]).length;i++){const w=state.history[i];const f=(w&&w.exercises||[]).find(e=>e&&e.exId===progressExId);if(f&&(f.sets||[]).some(s=>s&&s.done)){latestSets=(f.sets||[]).filter(s=>s&&s.done);break;}}
   ormEl.innerHTML=latestSets.length?latestSets.map((s,i)=>{const hasSplit=s.repsL!=null||s.repsR!=null;return'<div class="orm-row"><span>Set '+(i+1)+': '+(s.weight||'BW')+'kg x '+(hasSplit?(s.repsL||0)+'/'+(s.repsR||0):s.reps)+' reps</span><span style="color:var(--accent);font-family:monospace">~'+calcORM(s.weight||0,repsMetricOf(s))+'kg</span></div>';}).join(''):'<div class="small text2">No recent data</div>';
 }
 
@@ -17914,7 +18035,7 @@ function getFinishAheadHtml(){
   for(let i=b.length-2;i>=0&&b[i].count>=target;i--)streak++;
   let out='<div><b>'+now+' of '+target+'</b> sessions this week'+(now<target?' \u00b7 '+(target-now)+' to go':' \u00b7 target hit')+(streak>1?' \u00b7 '+streak+'-week streak':'')+'</div>';
   for(const e of activeWorkout.exercises){
-    const top=e.sets.filter(x=>x.done&&x.type!=='warmup'&&x.weight>0).sort((p,q)=>q.weight-p.weight||repsMetricOf(q)-repsMetricOf(p))[0];
+    const top=e.sets.filter(x=>x.done&&isPRSet(x)&&x.weight>0).sort((p,q)=>q.weight-p.weight||repsMetricOf(q)-repsMetricOf(p))[0];
     if(top){out+='<div>Next time: <b>'+escHtml((getExercise(e.exId)||{}).name||'')+'</b>, beat '+top.weight+'kg \u00d7 '+repsMetricOf(top)+'</div>';break;}
   }
   return'<div class="small" style="margin-bottom:12px;line-height:1.7">'+out+'</div>';
@@ -19076,7 +19197,7 @@ function getHistoricalSetPRFlags(w){
     (pw.exercises||[]).forEach(ex=>{
       if(!ex)return;
       const r=running[ex.exId]||(running[ex.exId]={bw:0,bo:0});
-      (ex.sets||[]).filter(s=>s&&s.done&&(!s.type||s.type==='normal')).forEach(s=>{
+      (ex.sets||[]).filter(s=>s&&s.done&&isPRSet(s)).forEach(s=>{
         if((s.weight||0)>r.bw)r.bw=s.weight||0;
         const o=calcORM(s.weight||0,repsMetricOf(s));if(o>r.bo)r.bo=o;
       });
@@ -19086,14 +19207,8 @@ function getHistoricalSetPRFlags(w){
   (w.exercises||[]).forEach(ex=>{
     if(!ex)return;
     const r=running[ex.exId]||(running[ex.exId]={bw:0,bo:0});
-    flags[ex.exId]=(ex.sets||[]).map(s=>{
-      if(!s||!s.done||(s.type&&s.type!=='normal'))return false;
-      const o=calcORM(s.weight||0,repsMetricOf(s));
-      const isPR=(s.weight||0)>r.bw||o>r.bo;
-      if((s.weight||0)>r.bw)r.bw=s.weight||0;
-      if(o>r.bo)r.bo=o;
-      return isPR;
-    });
+    flags[ex.exId]=prFlagsForSets(ex.sets,r);
+    (ex.sets||[]).filter(s=>s&&s.done&&isPRSet(s)).forEach(s=>{r.bw=Math.max(r.bw,s.weight||0);r.bo=Math.max(r.bo,calcORM(s.weight||0,repsMetricOf(s)));});
   });
   return flags;
 }
@@ -19377,7 +19492,7 @@ function drawHistoryTrendSparkline(canvasId,exId,cutoffDate){
 //   SupersetMin      = the same but for a whole superset group, shown on each member - supersets interleave, so their time can't be split per exercise.
 //   SlotSets         = completed sets in that exercise / superset (ExerciseMin or SupersetMin divided by this is the time per set).
 //   RestTarget/RestKind = the rest the timer was set to after this set (kind 'between' = the stopwatch between superset exercises, no target).
-const FORGE_BUILD='2026-12-30.3'; // written into every backup / routines export so a file says which build made it
+const FORGE_BUILD='2026-12-30.5'; // written into every backup / routines export so a file says which build made it
 // IsWarmup flags warm-up sets; WorkingSetNo counts only working sets (warm-ups blank), so "Set" (which counts every set) is not the only numbering.
 function csvWarmupCols(ex,i){
   const sets=ex.sets||[],s=sets[i],warm=!!(s&&s.type==='warmup');
@@ -19542,8 +19657,7 @@ function getExerciseVolumeCredit(ex){
   // first.
   (ex&&ex.sets||[]).forEach(s=>{
     if(!s)return;
-    const isNormal=!s.type||s.type==='normal';
-    if(isNormal&&s.done){credit+=1;refReps=repsMetricOf(s)||refReps;}
+    if(isVolumeSet(s)&&s.done){credit+=1;refReps=repsMetricOf(s)||refReps;}
     else if(s.type==='dropset'&&s.done){
       const r=repsMetricOf(s);
       credit+=refReps>0?Math.min(EFFICIENT_VOLUME_CREDIT_CAP,r/refReps):EFFICIENT_VOLUME_CREDIT_CAP;
