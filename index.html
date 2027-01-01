@@ -973,7 +973,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2027-01-01.2</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2027-01-01.4</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -19567,7 +19567,7 @@ function drawHistoryTrendSparkline(canvasId,exId,cutoffDate){
 //   SupersetMin      = the same but for a whole superset group, shown on each member - supersets interleave, so their time can't be split per exercise.
 //   SlotSets         = completed sets in that exercise / superset (ExerciseMin or SupersetMin divided by this is the time per set).
 //   RestTarget/RestKind = the rest the timer was set to after this set (kind 'between' = the stopwatch between superset exercises, no target).
-const FORGE_BUILD='2027-01-01.2'; // written into every backup / routines export so a file says which build made it
+const FORGE_BUILD='2027-01-01.4'; // written into every backup / routines export so a file says which build made it
 // IsWarmup flags warm-up sets; WorkingSetNo counts only working sets (warm-ups blank), so "Set" (which counts every set) is not the only numbering.
 function csvWarmupCols(ex,i){
   const sets=ex.sets||[],s=sets[i],warm=!!(s&&s.type==='warmup');
@@ -21685,6 +21685,8 @@ For a monthly review, cover in this order:
 GOAL: lift | exact exercise name from the data | 100kg x 10,10,10
 GOAL: workouts | 4 a week | 2 weeks
 GOAL: bodyweight | under 86kg   (or over)
+GOAL: total | 16 workouts | D2 x 3
+GOAL: average | 90kg or less | waist
 GOAL: other | anything the app cannot measure
 Check my previous targets and say whether I hit them.
 Say how sure you are and do not invent anything. Missing data means unknown. Compare like with like: rep counts at different weights or effort are not the same. Do not give a fat-loss verdict without body weight data.
@@ -21733,7 +21735,8 @@ function parseClaudeGoals(text){
     const body=line.replace(/^goal:\s*/i,''),p=body.split('|').map(x=>x.trim()),type=(p[0]||'').toLowerCase();
     let g={type:'other',text:type==='other'?p.slice(1).join(' | '):body},m;
     if(type==='lift'){
-      const e=(state.exercises||[]).find(e=>e.name.toLowerCase()===(p[1]||'').toLowerCase());
+      const want=(p[1]||'').toLowerCase(),named=(state.exercises||[]).filter(e=>e.name.toLowerCase()===want||e.name.split(' · Bench (')[0].toLowerCase()===want);
+      const e=named.find(x=>(state.history||[]).some(h=>(h.exercises||[]).some(y=>y.exId===x.id)))||named[0];
       m=(p[2]||'').match(/([\d.]+)\s*kg\s*[x×]\s*([\d,\s]+)/i);
       g.text=p[1]+': '+p[2];
       if(e&&m)g={type,text:g.text,exId:e.id,w:+m[1],reps:m[2].split(',').map(Number).filter(Boolean)};
@@ -21743,6 +21746,13 @@ function parseClaudeGoals(text){
     }else if(type==='bodyweight'){
       m=(p[1]||'').match(/(under|over)\s*([\d.]+)/i);
       if(m)g={type,dir:m[1].toLowerCase(),kg:+m[2],text:'Body weight '+p[1]};
+    }
+    if(type==='total'){
+      m=(p[1]||'').match(/\d+/);const inc=(p[2]||'').match(/(D\d+)\s*[x×]\s*(\d+)/i);
+      if(m)g={type,n:+m[0],day:inc?inc[1].toUpperCase():'',min:inc?+inc[2]:0,text:m[0]+' workouts'+(inc?', including '+inc[1].toUpperCase()+' at least '+inc[2]+' times':'')};
+    }else if(type==='average'){
+      m=(p[1]||'').match(/([\d.]+)\s*kg/i);const waist=/waist/i.test(p[2]||'');
+      if(m)g={type,kg:+m[1],waist,text:'4-week average weight '+m[1]+'kg or less'+(waist?', and measure waist':'')};
     }
     const was=old.find(o=>o.text===g.text);
     g.at=was?was.at:new Date().toISOString();g.ticked=was?!!was.ticked:false;
@@ -21769,6 +21779,19 @@ function goalStatus(g){
   if(g.type==='bodyweight'){
     const done=(state.bodyWeights||[]).some(b=>new Date(b.date).getTime()>since&&(g.dir==='under'?b.weight<g.kg:b.weight>g.kg));
     return{done,note:'ticks when you log your weight'};
+  }
+  if(g.type==='total'){
+    const d=g.day?H.filter(h=>new RegExp('\\b'+g.day+'\\b','i').test(h.name||'')).length:0;
+    return{done:H.length>=g.n&&d>=g.min,note:H.length+'/'+g.n+' workouts'+(g.day?', '+g.day+' '+d+'/'+g.min:'')};
+  }
+  if(g.type==='average'){
+    // Needs a real 4 weeks: 4 or more weigh-ins spread over at least 21 days, all inside one 28-day window.
+    const W=(state.bodyWeights||[]).map(b=>({t:new Date(b.date).getTime(),w:+b.weight})).filter(b=>b.t>since&&b.w>0).sort((a,b)=>a.t-b.t);
+    const waist=!g.waist||(state.bodyMeasurements||[]).some(x=>new Date(x.date).getTime()>since&&+x.waist>0);
+    const avg=a=>a.reduce((n,b)=>n+b.w,0)/a.length,windows=W.map(end=>W.filter(b=>b.t<=end.t&&b.t>end.t-28*864e5));
+    const hit=windows.some(a=>a.length>=4&&a[a.length-1].t-a[0].t>=20.5*864e5&&avg(a)<=g.kg+1e-9);
+    const now=W.filter(b=>b.t>Date.now()-28*864e5);
+    return{done:hit&&waist,note:(now.length?'average '+avg(now).toFixed(1)+'kg from '+now.length+' weigh-in'+(now.length>1?'s':''):'no weigh-ins yet')+(waist?'':' · waist not measured')};
   }
   return{done:!!g.ticked,note:'tap to tick'};
 }
