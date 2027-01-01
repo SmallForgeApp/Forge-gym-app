@@ -972,7 +972,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2026-12-30.8</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2027-01-01.1</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -981,6 +981,22 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
      exercise order, equipment setup (machine/attachment/cable/bench), last weight, and set
      count, plus a Start button. Deliberately lighter than modal-routine-detail (no history/PR
      stats) so it's fast to glance at while walking to the first machine. -->
+<div class="modal-overlay" id="modal-claude-due"><div class="modal" style="text-align:center"><div class="modal-handle"></div>
+<div style="padding:0 18px 20px"><div style="font-size:56px;margin:10px 0">📈</div><div class="modal-title">Your monthly review is due</div>
+<div class="text2" style="margin:8px 0 20px;line-height:1.5">Two minutes: copy your training, paste it into Claude, and see your progress and what to do next.</div>
+<button class="btn btn-primary btn-full" style="padding:18px;font-size:17px" onclick="closeModal('modal-claude-due');setTimeout(openAskClaude,120)">Do my review</button>
+<button class="btn btn-ghost btn-full" style="margin-top:10px" onclick="snoozeClaudeReview()">Remind me in a week</button></div></div></div>
+<div class="modal-overlay" id="modal-ask-claude"><div class="modal"><div class="modal-handle"></div><div class="modal-title">Ask Claude</div><div style="padding:0 18px 20px">
+<div class="small text2" style="margin-bottom:10px">Copy, open Claude, paste and send. The instructions are already in it.</div>
+<label class="small text3">Question</label><select id="ac-q" style="width:100%;margin:4px 0 10px"><option value="review">Monthly review</option><option value="stall">What has stalled, and why?</option><option value="volume">Am I doing enough per muscle?</option><option value="own">My own question</option></select>
+<textarea id="ac-own" rows="2" placeholder="Anything else you want to ask (optional)" style="width:100%;margin-bottom:10px"></textarea>
+<label class="small text3">Goal</label><input id="ac-goal" type="text" style="width:100%;margin:4px 0 10px">
+<label class="small text3">Body weight today, kg (optional)</label><input id="ac-bw" type="number" inputmode="decimal" step="0.1" style="width:100%;margin:4px 0 12px">
+<button class="btn btn-primary btn-full" id="ac-copy" onclick="copyForClaude()">Copy for Claude</button>
+<button class="btn btn-ghost btn-full" style="margin-top:8px" onclick="saveForClaude()">Save as file instead</button>
+<div class="small text3" style="margin:14px 0 4px">After the review, paste Claude’s targets here. They’re checked next time.</div>
+<textarea id="ac-targets" rows="4" style="width:100%" onchange="state.claudeTargets=this.value.trim();save()"></textarea>
+<button class="btn btn-ghost btn-full" style="margin-top:10px" onclick="closeModal('modal-ask-claude')">Done</button></div></div></div>
 <div class="modal-overlay" id="modal-help"><div class="modal"><div class="modal-handle"></div><div class="modal-title">Help &amp; Guide</div><div class="modal-body">
 <details class="help-sec" name="help" id="help-start"><summary>Quick start</summary><div><p>iPhone: add FORGE to your Home Screen <b>before</b> logging anything.</p><ul><li><b>Routines</b> → pick one (try Full Body) → <b>▶ Start</b>.</li><li>Grey numbers are suggestions. Tap a box to change it, then <b>✓</b>.</li><li>Rest when the timer starts, or tap <b>Skip</b>.</li><li><b>Done ✓</b> → quick ratings → <b>Save ✓</b>.</li></ul><p>Weights are in kg.</p></div></details>
 <details class="help-sec" name="help" id="help-home"><summary>Your Home screen</summary><div><p>Some items only appear when they apply.</p><ul><li><b>Alerts:</b> paused workout, backup reminder, Drive sign-in.</li><li><b>Your cycle:</b> next session, with Start, Skip and Manage.</li><li><b>Pinned routines:</b> pin from Routines → ⋮.</li><li><b>Start Empty Workout:</b> a blank session.</li><li><b>Today / See the plan:</b> what Auto Routine suggests.</li><li><b>Physio & Stretching.</b></li><li><b>Consistency:</b> by Muscles or Sessions.</li></ul><p>Press and hold a section to move it. Hide sections in Settings → App → Home Widgets.</p><h4>Reading Consistency</h4><ul><li>Colours: no sets, under MEV, MEV+, MAV+, MRV+.</li><li>★ hit that week’s target. 🔥 weeks in a row at MEV or above.</li><li>Tap a muscle for numbers. <b>Focus</b> picks your muscles.</li><li><b>Train what’s left</b> and <b>Protect streaks</b> fill gaps.</li><li>Tap <b>Overall</b> to mark holiday, illness or deload weeks.</li><li><b>Sessions:</b> workouts per week against your target.</li></ul></div></details>
@@ -6197,7 +6213,8 @@ function applyHomeConsistencyTab(){
   if(bs){bs.classList.toggle('active',tab==='sessions');bs.setAttribute('aria-pressed',String(tab==='sessions'));}
 }
 function renderHomeScreen(){
-  setTimeout(renderTodayCard,0); // after the script has finished: Auto Routine's constants are declared further down than the boot render
+  setTimeout(renderTodayCard,0);
+  setTimeout(()=>{try{maybeShowClaudeReview();}catch(e){console.error('review reminder failed:',e);}},600); // after the script has finished: Auto Routine's constants are declared further down than the boot render
   try{renderBackupWarning();}catch(e){console.error('backup warning failed:',e);}
   applyHomeLayout();
   try{renderPinnedRoutines();}catch(e){console.error('pinned routines render failed:',e);}
@@ -19547,7 +19564,7 @@ function drawHistoryTrendSparkline(canvasId,exId,cutoffDate){
 //   SupersetMin      = the same but for a whole superset group, shown on each member - supersets interleave, so their time can't be split per exercise.
 //   SlotSets         = completed sets in that exercise / superset (ExerciseMin or SupersetMin divided by this is the time per set).
 //   RestTarget/RestKind = the rest the timer was set to after this set (kind 'between' = the stopwatch between superset exercises, no target).
-const FORGE_BUILD='2026-12-30.8'; // written into every backup / routines export so a file says which build made it
+const FORGE_BUILD='2027-01-01.1'; // written into every backup / routines export so a file says which build made it
 // IsWarmup flags warm-up sets; WorkingSetNo counts only working sets (warm-ups blank), so "Set" (which counts every set) is not the only numbering.
 function csvWarmupCols(ex,i){
   const sets=ex.sets||[],s=sets[i],warm=!!(s&&s.type==='warmup');
@@ -20604,6 +20621,7 @@ function renderReview(){
     }
   }catch(e){console.error('underdelivered-muscle insight failed:',e);}
   c.innerHTML=statsHtml
+    +'<div style="padding:0 16px 10px"><button class="btn btn-primary btn-full" onclick="openAskClaude()">Ask Claude about my training</button></div>'
     +'<div class="section-label">Volume Plan \u00B7 '+(getWeekPlanSessionsLeft()!=null?'by Sunday':'rolling '+AUTO_ROUTINE_LONG_WINDOW_DAYS+'-day')+'</div>'
     +'<div class="review-card" style="margin:0 16px 10px">'+getWeekPlanCardHtml()+'</div>'
     +'<div class="section-label">Muscle Volume ('+windowLabel+')</div>'
@@ -21651,6 +21669,87 @@ function closeModal(id){
   document.addEventListener('touchcancel',resetDrag,{passive:true});
  }catch(e){console.error('initModalSwipeToDismiss failed to initialize, swipe-to-dismiss unavailable this session:',e);}
 })();
+// ASK CLAUDE (2027-01-01): packages training data plus instructions to paste into Claude, with a monthly reminder on Home.
+const CLAUDE_Q={review:'Give me my monthly review.',stall:'Which lifts have stalled, why, and what should I do about each?',volume:'Am I doing enough weekly sets per muscle for my goal? What should change?',own:'Answer my question below.'};
+const CLAUDE_BRIEF=`You are my strength coach. Use only the data below. Be honest, specific and brief enough to read on a phone, in plain English.
+For a monthly review, cover in this order:
+1. Am I moving forward? A straight verdict with the numbers that prove it.
+2. My wins, including any I might have missed.
+3. What I haven't noticed (gaps, neglected muscles, patterns).
+4. Keep / change / watch, with reasons. "Change nothing" is an acceptable answer.
+5. Teach me one thing, tied to my own numbers.
+6. Next month: two or three measurable targets, in a short block I can copy back into my app.
+Check my previous targets and say whether I hit them.
+Say how sure you are and do not invent anything. Missing data means unknown. Compare like with like: rep counts at different weights or effort are not the same. Do not give a fat-loss verdict without body weight data.
+About the data: sets are weight(kg)xreps, warm-ups left out; RIR = reps left in reserve; for bodyweight moves the weight is added load; weekly sets count the main muscle only; cables are on a 2:1 pulley.`;
+function claudeSets(e){return (e.sets||[]).filter(s=>s.done&&s.type!=='warmup'&&(s.reps||s.repsL));}
+function buildClaudeText(){
+  const q=document.getElementById('ac-q').value,own=document.getElementById('ac-own').value.trim(),day=d=>String(d||'').slice(0,10);
+  const ex={};(state.exercises||[]).forEach(e=>ex[e.id]=e);
+  const nm=id=>ex[id]?ex[id].name.split(' · Bench (')[0]:'Deleted exercise';
+  const H=(state.history||[]).slice().sort((a,b)=>new Date(a.date)-new Date(b.date));
+  const from=Date.now()-84*864e5,weeks={},best={},lines=[];
+  H.forEach(h=>{
+    const recent=new Date(h.date).getTime()>=from,out=[];
+    const d=new Date(h.date);d.setDate(d.getDate()-(d.getDay()+6)%7);
+    const wk=d.toLocaleDateString('en-CA');
+    (h.exercises||[]).forEach(e=>{
+      const ss=claudeSets(e);if(!ss.length)return;
+      ss.forEach(s=>{const r=+(s.reps||s.repsL),w=+s.weight||0,v=w*(1+r/30),b=best[e.exId];if(w&&r<=15&&(!b||v>b.v))best[e.exId]={v,t:w+'x'+r+' on '+day(h.date)};});
+      if(!recent)return;
+      const m=(ex[e.exId]||{}).muscle||'Other';weeks[wk]=weeks[wk]||{};weeks[wk][m]=(weeks[wk][m]||0)+ss.length;
+      const f=e.feedback||{};
+      out.push('  '+nm(e.exId)+': '+ss.map(s=>(+s.weight||0)+'x'+(s.reps||s.repsL)+(s.rpe!=null&&s.rpe!==''?(e.useRIR||s.useRIR?' RIR':' RPE')+s.rpe:'')+(s.type&&s.type!=='normal'?' '+s.type:'')).join(', ')+(f.jointPain?' [joint pain '+f.jointPain+']':''));
+    });
+    if(recent&&out.length){
+      const sore=Object.entries(h.muscleSoreness||{}).filter(x=>x[1]>0).map(x=>x[0]+' '+x[1]);
+      lines.push(day(h.date)+' '+h.name+(sore.length?' (soreness: '+sore.join(', ')+')':'')+(h.notes?' Note: '+h.notes:'')+'\n'+out.join('\n'));
+    }
+  });
+  const meso=(state.mesocycles||[]).find(m=>m.id===state.activeMesoId);
+  const plan=meso?(meso.routineIds||[]).map(id=>(state.routines||[]).find(r=>r.id===id)).filter(Boolean).map(r=>r.name+': '+r.exerciseIds.map(nm).join(', ')).join('\n'):'No active plan';
+  const lm=Object.entries(state.volumeLandmarks||{}).map(([m,v])=>m+' '+v.mev+'-'+v.mrv).join(', ');
+  const body=(state.bodyWeights||[]).map(b=>day(b.date)+' '+b.weight+'kg').sort().slice(-12).join(', ')||'none';
+  const meas=(state.bodyMeasurements||[]).slice().sort((a,b)=>String(a.date).localeCompare(String(b.date))).map(x=>Object.entries(x).map(([k,v])=>k==='date'?day(v):k+' '+v).join(' ')).join('; ')||'none';
+  return [CLAUDE_BRIEF,'MY REQUEST: '+CLAUDE_Q[q]+(own?'\n'+own:''),'TODAY: '+day(new Date().toLocaleDateString('en-CA'))+'\nGOAL: '+(state.claudeGoal||'')+'\nTARGET WORKOUTS PER WEEK: '+state.weeklyWorkoutTarget,
+    'PREVIOUS TARGETS:\n'+(state.claudeTargets||'none yet'),'CURRENT PLAN:\n'+plan,'WEEKLY SET RANGES (minimum-maximum): '+lm,
+    'BODY WEIGHT: '+body+'\nMEASUREMENTS (cm): '+meas,
+    'SETS PER WEEK (week starting):\n'+Object.entries(weeks).map(([w,m])=>w+': '+Object.entries(m).map(x=>x[0]+' '+x[1]).join(', ')).join('\n'),
+    'BEST SETS EVER (up to 15 reps):\n'+Object.entries(best).map(([id,b])=>nm(id)+': '+b.t).join('\n'),
+    'WORKOUTS, LAST 12 WEEKS:\n'+lines.join('\n')].join('\n\n');
+}
+function openAskClaude(){
+  document.getElementById('ac-goal').value=state.claudeGoal||'Build muscle (size) and lose fat';
+  document.getElementById('ac-targets').value=state.claudeTargets||'';
+  document.getElementById('ac-bw').value='';
+  document.getElementById('ac-copy').textContent='Copy for Claude';
+  openModal('modal-ask-claude');
+}
+function prepareClaude(){
+  state.claudeGoal=document.getElementById('ac-goal').value.trim();
+  const el=document.getElementById('ac-bw'),w=parseFloat(el.value);
+  if(w>0){(state.bodyWeights=state.bodyWeights||[]).unshift({date:new Date().toISOString(),weight:w});el.value='';}
+  return buildClaudeText();
+}
+function markClaudeDone(){state.claudeReviewAt=new Date().toISOString();save();}
+async function copyForClaude(){
+  const t=prepareClaude(),b=document.getElementById('ac-copy');let ok=false;
+  try{await navigator.clipboard.writeText(t);ok=true;}catch(_e){const a=document.createElement('textarea');a.value=t;document.getElementById('modal-ask-claude').appendChild(a);a.select();ok=document.execCommand('copy');a.remove();}
+  b.textContent=ok?'Copied ✓ Now paste into Claude':'Couldn’t copy. Use Save as file';
+  if(ok)markClaudeDone();
+}
+function saveForClaude(){
+  const a=document.createElement('a');a.href='data:text/plain;charset=utf-8,'+encodeURIComponent(prepareClaude());
+  a.download='forge-for-claude-'+new Date().toLocaleDateString('en-CA')+'.txt';a.click();markClaudeDone();
+}
+function snoozeClaudeReview(){state.claudeSnoozeUntil=Date.now()+7*864e5;save();closeModal('modal-claude-due');}
+function maybeShowClaudeReview(){
+  if(activeWorkout||modalStack.length||(state.history||[]).length<4)return;
+  if(!document.getElementById('screen-home').classList.contains('active'))return;
+  if(Date.now()<(state.claudeSnoozeUntil||0))return;
+  if(state.claudeReviewAt&&Date.now()-new Date(state.claudeReviewAt).getTime()<30*864e5)return;
+  openModal('modal-claude-due');
+}
 window.addEventListener('popstate',()=>{
   if(skipNextPopstate>0){
     skipNextPopstate--;
