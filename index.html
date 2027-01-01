@@ -973,7 +973,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2027-01-01.8</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2027-01-01.9</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -1000,6 +1000,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
 <div class="small text3" style="margin:14px 0 4px">After the review, paste Claude’s targets here. They’re checked next time.</div>
 <textarea id="ac-targets" rows="4" style="width:100%" placeholder="Paste new goals here. Saving replaces your current list."></textarea>
 <button class="btn btn-ghost btn-full btn-sm" style="margin-top:6px" onclick="document.getElementById('ac-targets').value=state.claudeTargets||''">Edit current goals</button>
+<div id="ac-warn" class="small" style="margin-top:8px;color:var(--accent);line-height:1.5"></div>
 <button class="btn btn-ghost btn-full" id="ac-savegoals" style="margin-top:8px" onclick="saveClaudeGoals()">Save goals to Home</button>
 <button class="btn btn-ghost btn-full" style="margin-top:10px" onclick="closeModal('modal-ask-claude')">Done</button></div></div></div>
 <div class="modal-overlay" id="modal-help"><div class="modal"><div class="modal-handle"></div><div class="modal-title">Help &amp; Guide</div><div class="modal-body">
@@ -1010,6 +1011,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
 <details class="help-sec" name="help" id="help-workout"><summary>During a workout</summary><div><ul><li>Keypad: <b>+ / −</b>, <b>Next</b>, <b>✓ Set</b>.</li><li><b>RIR</b> = reps left in the tank. <b>RPE</b> = effort out of 10.</li><li>Tap <b>Normal</b> for set types: Warm Up to prepare, Drop Set or Myo-Rep to save time, Back-Off after heavy sets.</li><li><b>Routine Set</b> carries forward. <b>This Workout Only</b> doesn’t.</li><li>Swipe a set left to remove it.</li><li><b>⋯</b> on a card: note, Swap, remove.</li><li>Bottom <b>⋯</b>: Super (alternate two exercises), Pause, Discard.</li><li><b>✎ Last</b> edits the set you just ticked.</li></ul></div></details>
 <details class="help-sec" name="help" id="help-plan"><summary>Routines and terms</summary><div><ul><li><b>＋</b> new routine. <b>⋮</b> edit, pin, duplicate, export, delete. Hold to reorder.</li><li>Share with <b>Export</b>; load with <b>Import</b>.</li><li><b>Exercises:</b> add, edit, or mark injured with 🩹.</li><li><b>MEV</b> weekly minimum to grow, <b>MAV</b> productive range, <b>MRV</b> most you can recover from.</li></ul></div></details>
 <details class="help-sec" name="help" id="help-progress"><summary>Progress and history</summary><div><ul><li>Tap an exercise name for history, charts and records.</li><li><b>Review → History:</b> edit, delete or repeat a workout.</li><li><b>Review → Insights:</b> muscle balance.</li><li><b>Review → Body:</b> weight and measurements.</li></ul></div></details>
+<details class="help-sec" name="help" id="help-claude"><summary>Reviews with Claude</summary><div><ul><li><b>Review → Insights → Ask Claude about my training.</b></li><li>Tap Copy for Claude, paste it into a Claude chat and send. It includes your training history, body measurements and notes.</li><li>After a monthly review, copy the GOAL lines, paste them into the goals box and save. They show on Home.</li></ul></div></details>
 <details class="help-sec" name="help" id="help-install"><summary>Add to Home Screen</summary><div><ul><li><b>iPhone (Safari):</b> Share (may be under •••) → Add to Home Screen → leave Open as Web App on → Add.</li><li><b>Android (Chrome):</b> ⋮ → Add to Home screen or Install app.</li></ul><p>Then always open FORGE from the icon.</p></div></details>
 <details class="help-sec" name="help" id="help-data"><summary>Your data and backup</summary><div><ul><li>Workouts save on this phone. Clearing browser data or removing the app can delete them.</li><li><b>Settings → Data & Backup → Export Backup.</b> Keep the file off your phone.</li><li><b>Restore Backup</b> replaces everything.</li><li>CSV exports are for spreadsheets and can’t be restored.</li><li>Google Drive sync and ntfy reminders are optional. ntfy sends reminder text through its service.</li></ul></div></details>
 <details class="help-sec" name="help" id="help-faq"><summary>Fixes and FAQ</summary><div><ul><li><b>Refreshed or closed?</b> Reopen and tap Resume.</li><li><b>Wrong tick?</b> Tap ✓ again, or tap the number.</li><li><b>Saved a mistake?</b> Review → History → Edit.</li><li><b>iPhone data missing?</b> Safari and the icon store data separately. Export from one, restore in the other.</li><li><b>No timer alert?</b> Settings → App → Enable Notification Alerts. A locked phone may delay it.</li><li><b>Old version?</b> Settings → Data & Backup → Check for Latest Version.</li><li><b>Start over:</b> export first, then Reset All.</li></ul></div></details>
@@ -18203,6 +18205,7 @@ function confirmFinishWorkout(){
       routineId:activeWorkout.sourceRoutineId||null,
       mesoId:activeMesoContext?state.mesocycles[activeMesoContext.mesoIdx]?.id:null,
       mesoProgress,
+      deload:!!(activeMesoContext&&state.mesocycles[activeMesoContext.mesoIdx]?.phase==='deload'),
       muscleSoreness:activeWorkout.muscleSoreness||{},
       sorenessImpact:activeWorkout.sorenessImpact||{}};
     const first=Math.min(...cleanExercises.flatMap(e=>e.sets.filter(x=>x.done&&x.doneAt).map(x=>x.doneAt)));
@@ -19568,7 +19571,7 @@ function drawHistoryTrendSparkline(canvasId,exId,cutoffDate){
 //   SupersetMin      = the same but for a whole superset group, shown on each member - supersets interleave, so their time can't be split per exercise.
 //   SlotSets         = completed sets in that exercise / superset (ExerciseMin or SupersetMin divided by this is the time per set).
 //   RestTarget/RestKind = the rest the timer was set to after this set (kind 'between' = the stopwatch between superset exercises, no target).
-const FORGE_BUILD='2027-01-01.8'; // written into every backup / routines export so a file says which build made it
+const FORGE_BUILD='2027-01-01.9'; // written into every backup / routines export so a file says which build made it
 // IsWarmup flags warm-up sets; WorkingSetNo counts only working sets (warm-ups blank), so "Set" (which counts every set) is not the only numbering.
 function csvWarmupCols(ex,i){
   const sets=ex.sets||[],s=sets[i],warm=!!(s&&s.type==='warmup');
@@ -21729,7 +21732,7 @@ function buildClaudeText(){
     });
     if(out.length){
       const sore=Object.entries(h.muscleSoreness||{}).filter(x=>SORE[x[1]]).map(x=>x[0]+' '+SORE[x[1]]),mins=Math.round((h.activeSecs||h.duration||0)/60);
-      lines.push(day(h.date)+' '+h.name+(mins?', '+mins+' min':'')+(sore.length?' (before training: '+sore.join(', ')+')':'')+(h.notes?' Note: '+h.notes:'')+'\n'+out.join('\n'));
+      lines.push(day(h.date)+' '+h.name+(mins&&mins<=240?', '+mins+' min':'')+(h.deload?' [deload]':'')+(sore.length?' (before training: '+sore.join(', ')+')':'')+(h.notes?' Note: '+h.notes:'')+'\n'+out.join('\n'));
     }
   });
   const prs=Object.values(getAllExercisePRs()).flat().map(p=>nm(p.exId)+': '+[p.isBW?'':p.orm?'est. 1RM '+p.orm+'kg':'',p.weight?(p.isBW?'most added ':'heaviest ')+p.weight+'kg':'','most reps '+p.reps].filter(Boolean).join(', '));
@@ -21742,7 +21745,8 @@ function buildClaudeText(){
   const lm=Object.entries(state.volumeLandmarks||{}).map(([m,v])=>m+' '+v.mev+'-'+v.mrv).join(', ');
   const body=(state.bodyWeights||[]).map(b=>day(b.date)+' '+b.weight+'kg').sort().slice(-12).join(', ')||'none';
   const meas=(state.bodyMeasurements||[]).slice().sort((a,b)=>String(a.date).localeCompare(String(b.date))).map(x=>Object.entries(x).map(([k,v])=>k==='date'?day(v):k+' '+v).join(' ')).join('; ')||'none';
-  return [CLAUDE_BRIEF+(state.claudeEquip?'\nMy equipment: '+state.claudeEquip:''),'MY REQUEST: '+CLAUDE_Q[q]+(own?'\n'+own:''),'TODAY: '+day(new Date().toLocaleDateString('en-CA'))+'\nGOAL: '+(state.claudeGoal||'')+'\nTARGET WORKOUTS PER WEEK: '+state.weeklyWorkoutTarget,
+  const brief=q==='review'?CLAUDE_BRIEF:CLAUDE_BRIEF.replace(/For a monthly review[\s\S]*?(?=Say how sure)/,'Answer the request directly. Do not set new goals or give a GOAL block.\n');
+  return [brief+(state.claudeEquip?'\nMy equipment: '+state.claudeEquip:''),'MY REQUEST: '+CLAUDE_Q[q]+(own?'\n'+own:''),'TODAY: '+day(new Date().toLocaleDateString('en-CA'))+'\nGOAL: '+(state.claudeGoal||'')+'\nTARGET WORKOUTS PER WEEK: '+state.weeklyWorkoutTarget,
     'PREVIOUS TARGETS:\n'+((state.claudeGoals||[]).map(g=>g.text+(goalDone(g)?' [achieved]':' [not yet: '+goalStatus(g).note+']')+' (set '+day(g.at)+')').join('\n')||'none yet'),'ACHIEVED GOALS SO FAR:\n'+((state.claudeAchieved||[]).map(a=>day(a.date)+' '+a.text).join('\n')||'none yet'),'CURRENT PLAN:\n'+plan,'CONTEXT: last workout '+(H.length?day(H[H.length-1].date):'never')+'. Muscle priorities: '+Object.entries(state.musclePriority||{}).map(x=>x[0]+' '+x[1]).join(', ')+'. Exercises marked injured: '+(Object.keys(state.injuredExercises||{}).map(nm).join(', ')||'none')+'.','WEEKLY SET RANGES (minimum-maximum): '+lm,
     'BODY WEIGHT: '+body+'\nMEASUREMENTS (cm): '+meas,
     'SETS PER WEEK (week starting):\n'+Object.entries(weeks).map(([w,m])=>w+(w===thisWeek?' (in progress)':'')+': '+(Object.entries(m).map(x=>x[0]+' '+Math.round(x[1]*10)/10).join(', ')||'no training')).join('\n'),
@@ -21777,6 +21781,7 @@ function parseClaudeGoals(text){
       m=(p[1]||'').match(/([\d.]+)\s*kg/i);const waist=/waist/i.test(p[2]||'');
       if(m)g={type,kg:+m[1],waist,text:'4-week average weight '+m[1]+'kg or less'+(waist?', and measure waist':'')};
     }
+    if(g.type==='other'&&['lift','total','workouts','bodyweight','average'].includes(type))g.bad=line;
     const was=old.find(o=>o.text===g.text);
     g.at=was?was.at:new Date().toISOString();g.ticked=was?!!was.ticked:false;
     return g;
@@ -21858,6 +21863,12 @@ function renderHomeGoals(){
 }
 function saveClaudeGoals(){
   if(!document.getElementById('ac-targets').value.trim()){document.getElementById('ac-savegoals').textContent='Paste the new goals first';return;}
+  const box=document.getElementById('ac-targets'),bad=parseClaudeGoals(box.value).filter(g=>g.bad),warn=document.getElementById('ac-warn');
+  if(bad.length&&warn.dataset.for!==box.value){
+    warn.dataset.for=box.value;warn.innerHTML='These lines didn’t match, so you’d have to tick them by hand. Check the exercise name and format:<br>'+bad.map(g=>escHtml(g.bad)).join('<br>');
+    document.getElementById('ac-savegoals').textContent='Save anyway';return;
+  }
+  warn.innerHTML='';warn.dataset.for='';
   syncAchievedGoals();
   state.claudeTargets=document.getElementById('ac-targets').value.trim();
   state.claudeGoals=parseClaudeGoals(state.claudeTargets);save();renderHomeGoals();
@@ -21865,6 +21876,7 @@ function saveClaudeGoals(){
   document.getElementById('ac-savegoals').textContent='Saved ✓ '+(state.claudeGoals.length-hand)+' tick themselves, '+hand+' you tick';
 }
 function openAskClaude(){
+  const w=document.getElementById('ac-warn');w.innerHTML='';w.dataset.for='';
   document.getElementById('ac-savegoals').textContent='Save goals to Home';
   document.getElementById('ac-goal').value=state.claudeGoal||'Build muscle (size) and lose fat';
   document.getElementById('ac-targets').value='';
