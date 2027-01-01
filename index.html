@@ -608,6 +608,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
     <div id="paused-workout-banner" style="order:-1"></div>
     <div id="google-sync-banner" style="order:-1"></div>
     <div id="backup-warning" style="order:-1"></div>
+    <div class="home-sec" id="home-sec-goals" data-home-key="goals" style="padding:6px 16px"></div>
     <div class="home-sec" id="home-sec-meso" data-home-key="meso">
       <div id="active-meso-hero"></div>
     </div>
@@ -972,7 +973,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2027-01-01.1</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2027-01-01.2</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -995,7 +996,8 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
 <button class="btn btn-primary btn-full" id="ac-copy" onclick="copyForClaude()">Copy for Claude</button>
 <button class="btn btn-ghost btn-full" style="margin-top:8px" onclick="saveForClaude()">Save as file instead</button>
 <div class="small text3" style="margin:14px 0 4px">After the review, paste Claude’s targets here. They’re checked next time.</div>
-<textarea id="ac-targets" rows="4" style="width:100%" onchange="state.claudeTargets=this.value.trim();save()"></textarea>
+<textarea id="ac-targets" rows="4" style="width:100%" ></textarea>
+<button class="btn btn-ghost btn-full" id="ac-savegoals" style="margin-top:8px" onclick="saveClaudeGoals()">Save goals to Home</button>
 <button class="btn btn-ghost btn-full" style="margin-top:10px" onclick="closeModal('modal-ask-claude')">Done</button></div></div></div>
 <div class="modal-overlay" id="modal-help"><div class="modal"><div class="modal-handle"></div><div class="modal-title">Help &amp; Guide</div><div class="modal-body">
 <details class="help-sec" name="help" id="help-start"><summary>Quick start</summary><div><p>iPhone: add FORGE to your Home Screen <b>before</b> logging anything.</p><ul><li><b>Routines</b> → pick one (try Full Body) → <b>▶ Start</b>.</li><li>Grey numbers are suggestions. Tap a box to change it, then <b>✓</b>.</li><li>Rest when the timer starts, or tap <b>Skip</b>.</li><li><b>Done ✓</b> → quick ratings → <b>Save ✓</b>.</li></ul><p>Weights are in kg.</p></div></details>
@@ -2152,7 +2154,7 @@ let mevStripOpen=false; // the MEV strip shows one line until tapped; not saved 
 let mevBootReady=false; // set just before the startup renders. Until then the alert engine would reach consts declared further down the script, so the early boot-time Home draw skips the strip/markers (the startup render draws them)
 // HOME WIDGET ORDER (2026-12-02) — every widget on Home is now its own draggable section. This is the default top-to-bottom order; a saved layout that
 // predates a widget is topped up by getHomeOrder() so nothing jumps. Declared this early for the same boot-chain reason as the consts above (load() reads it).
-const HOME_DEFAULT_ORDER=['meso','pinned','autoRoutine','physio','startEmpty','consistency']; // 2026-12-04: the MEV card is now a strip inside 'consistency', so a saved 'mev' key is simply ignored
+const HOME_DEFAULT_ORDER=['goals','meso','pinned','autoRoutine','physio','startEmpty','consistency']; // 2026-12-04: the MEV card is now a strip inside 'consistency', so a saved 'mev' key is simply ignored
 // 2026-12-03: Weekly Consistency ('chart') and Muscle Consistency ('muscles') became one widget with a Muscles | Sessions switch. A saved layout that
 // still carries either old key keeps the merged widget at the place the FIRST of them held (getHomeOrder maps and de-duplicates).
 const HOME_KEY_ALIASES={chart:'consistency',muscles:'consistency'};
@@ -6114,7 +6116,7 @@ function toggleMesoExList(id){
 }
 
 
-const HOME_SECTION_LABELS={meso:'Active cycle',pinned:'Pinned routines (one-tap start)',autoRoutine:'Auto Routine button',physio:'Physio & Stretching button',startEmpty:'Start Empty Workout button',consistency:'Consistency (Muscles / Sessions, with the MEV strip)'};
+const HOME_SECTION_LABELS={goals:'My Goals',meso:'Active cycle',pinned:'Pinned routines (one-tap start)',autoRoutine:'Auto Routine button',physio:'Physio & Stretching button',startEmpty:'Start Empty Workout button',consistency:'Consistency (Muscles / Sessions, with the MEV strip)'};
 // 2026-12-02 (user: "I can't slide / change position of all the widgets on the home screen"): only meso / startEmpty / chart carried a drag key, so the
 // Auto Routine and Physio buttons (and the Muscle Consistency card, which lived inside the Weekly Consistency section) could neither be picked up nor
 // dropped onto. Every widget now has a key. The saved order is read through here: unknown keys are dropped, and any widget the saved layout doesn't
@@ -6217,6 +6219,7 @@ function renderHomeScreen(){
   setTimeout(()=>{try{maybeShowClaudeReview();}catch(e){console.error('review reminder failed:',e);}},600); // after the script has finished: Auto Routine's constants are declared further down than the boot render
   try{renderBackupWarning();}catch(e){console.error('backup warning failed:',e);}
   applyHomeLayout();
+  try{renderHomeGoals();}catch(e){console.error('goals render failed:',e);}
   try{renderPinnedRoutines();}catch(e){console.error('pinned routines render failed:',e);}
   initHomeDragSort();
   renderPausedWorkoutBanner();
@@ -19564,7 +19567,7 @@ function drawHistoryTrendSparkline(canvasId,exId,cutoffDate){
 //   SupersetMin      = the same but for a whole superset group, shown on each member - supersets interleave, so their time can't be split per exercise.
 //   SlotSets         = completed sets in that exercise / superset (ExerciseMin or SupersetMin divided by this is the time per set).
 //   RestTarget/RestKind = the rest the timer was set to after this set (kind 'between' = the stopwatch between superset exercises, no target).
-const FORGE_BUILD='2027-01-01.1'; // written into every backup / routines export so a file says which build made it
+const FORGE_BUILD='2027-01-01.2'; // written into every backup / routines export so a file says which build made it
 // IsWarmup flags warm-up sets; WorkingSetNo counts only working sets (warm-ups blank), so "Set" (which counts every set) is not the only numbering.
 function csvWarmupCols(ex,i){
   const sets=ex.sets||[],s=sets[i],warm=!!(s&&s.type==='warmup');
@@ -21678,7 +21681,11 @@ For a monthly review, cover in this order:
 3. What I haven't noticed (gaps, neglected muscles, patterns).
 4. Keep / change / watch, with reasons. "Change nothing" is an acceptable answer.
 5. Teach me one thing, tied to my own numbers.
-6. Next month: two or three measurable targets, in a short block I can copy back into my app.
+6. Next month: two to four targets, in ONE code block I can copy back into my app, one per line, using only these forms:
+GOAL: lift | exact exercise name from the data | 100kg x 10,10,10
+GOAL: workouts | 4 a week | 2 weeks
+GOAL: bodyweight | under 86kg   (or over)
+GOAL: other | anything the app cannot measure
 Check my previous targets and say whether I hit them.
 Say how sure you are and do not invent anything. Missing data means unknown. Compare like with like: rep counts at different weights or effort are not the same. Do not give a fat-loss verdict without body weight data.
 About the data: sets are weight(kg)xreps, warm-ups left out; RIR = reps left in reserve; for bodyweight moves the weight is added load; weekly sets count the main muscle only; cables are on a 2:1 pulley.`;
@@ -21712,13 +21719,75 @@ function buildClaudeText(){
   const body=(state.bodyWeights||[]).map(b=>day(b.date)+' '+b.weight+'kg').sort().slice(-12).join(', ')||'none';
   const meas=(state.bodyMeasurements||[]).slice().sort((a,b)=>String(a.date).localeCompare(String(b.date))).map(x=>Object.entries(x).map(([k,v])=>k==='date'?day(v):k+' '+v).join(' ')).join('; ')||'none';
   return [CLAUDE_BRIEF,'MY REQUEST: '+CLAUDE_Q[q]+(own?'\n'+own:''),'TODAY: '+day(new Date().toLocaleDateString('en-CA'))+'\nGOAL: '+(state.claudeGoal||'')+'\nTARGET WORKOUTS PER WEEK: '+state.weeklyWorkoutTarget,
-    'PREVIOUS TARGETS:\n'+(state.claudeTargets||'none yet'),'CURRENT PLAN:\n'+plan,'WEEKLY SET RANGES (minimum-maximum): '+lm,
+    'PREVIOUS TARGETS:\n'+((state.claudeGoals||[]).map(g=>g.text+(goalDone(g)?' [achieved]':' [not yet]')+' (set '+day(g.at)+')').join('\n')||'none yet'),'CURRENT PLAN:\n'+plan,'WEEKLY SET RANGES (minimum-maximum): '+lm,
     'BODY WEIGHT: '+body+'\nMEASUREMENTS (cm): '+meas,
     'SETS PER WEEK (week starting):\n'+Object.entries(weeks).map(([w,m])=>w+': '+Object.entries(m).map(x=>x[0]+' '+x[1]).join(', ')).join('\n'),
     'BEST SETS EVER (up to 15 reps):\n'+Object.entries(best).map(([id,b])=>nm(id)+': '+b.t).join('\n'),
     'WORKOUTS, LAST 12 WEEKS:\n'+lines.join('\n')].join('\n\n');
 }
+function parseClaudeGoals(text){
+  let L=String(text||'').split('\n').map(l=>l.trim().replace(/^[-*•\d.)\s]+(?=\D)/,'')).filter(l=>l&&!l.startsWith('```'));
+  if(L.some(l=>/^goal:/i.test(l)))L=L.filter(l=>/^goal:/i.test(l));
+  const old=state.claudeGoals||[];
+  return L.map(line=>{
+    const body=line.replace(/^goal:\s*/i,''),p=body.split('|').map(x=>x.trim()),type=(p[0]||'').toLowerCase();
+    let g={type:'other',text:type==='other'?p.slice(1).join(' | '):body},m;
+    if(type==='lift'){
+      const e=(state.exercises||[]).find(e=>e.name.toLowerCase()===(p[1]||'').toLowerCase());
+      m=(p[2]||'').match(/([\d.]+)\s*kg\s*[x×]\s*([\d,\s]+)/i);
+      g.text=p[1]+': '+p[2];
+      if(e&&m)g={type,text:g.text,exId:e.id,w:+m[1],reps:m[2].split(',').map(Number).filter(Boolean)};
+    }else if(type==='workouts'){
+      m=(p[1]||'').match(/\d+/);const n=(p[2]||'').match(/\d+/);
+      if(m)g={type,per:+m[0],weeks:n?+n[0]:1,text:m[0]+' workouts a week for '+(n?+n[0]:1)+' week(s)'};
+    }else if(type==='bodyweight'){
+      m=(p[1]||'').match(/(under|over)\s*([\d.]+)/i);
+      if(m)g={type,dir:m[1].toLowerCase(),kg:+m[2],text:'Body weight '+p[1]};
+    }
+    const was=old.find(o=>o.text===g.text);
+    g.at=was?was.at:new Date().toISOString();g.ticked=was?!!was.ticked:false;
+    return g;
+  });
+}
+function goalStatus(g){
+  const since=new Date(g.at).getTime(),H=(state.history||[]).filter(h=>new Date(h.date).getTime()>since);
+  if(g.type==='lift'){
+    const want=g.reps.slice().sort((a,b)=>b-a);
+    const done=H.some(h=>{
+      const got=(h.exercises||[]).filter(e=>e.exId===g.exId).flatMap(claudeSets).filter(s=>(+s.weight||0)>=g.w).map(s=>+(s.reps||s.repsL)).sort((a,b)=>b-a);
+      return want.every((r,i)=>got[i]>=r);
+    });
+    return{done,note:'ticks itself'};
+  }
+  if(g.type==='workouts'){
+    const monday=t=>{const d=new Date(t);d.setHours(12,0,0,0);d.setDate(d.getDate()-(d.getDay()+6)%7);return d.toLocaleDateString('en-CA');};
+    const count={};H.forEach(h=>{const k=monday(h.date);count[k]=(count[k]||0)+1;});
+    let run=0,done=false;const d=new Date(since),end=monday(Date.now());
+    for(let i=0;i<520;i++){const k=monday(d);if((count[k]||0)>=g.per)run++;else if(k!==end)run=0;if(run>=g.weeks)done=true;if(k>=end)break;d.setDate(d.getDate()+7);}
+    return{done,note:(count[end]||0)+'/'+g.per+' this week'};
+  }
+  if(g.type==='bodyweight'){
+    const done=(state.bodyWeights||[]).some(b=>new Date(b.date).getTime()>since&&(g.dir==='under'?b.weight<g.kg:b.weight>g.kg));
+    return{done,note:'ticks when you log your weight'};
+  }
+  return{done:!!g.ticked,note:'tap to tick'};
+}
+function goalDone(g){return goalStatus(g).done;}
+function tickClaudeGoal(i){const g=(state.claudeGoals||[])[i];if(!g||g.type!=='other')return;g.ticked=!g.ticked;save();renderHomeGoals();}
+function renderHomeGoals(){
+  const el=document.getElementById('home-sec-goals');if(!el)return;
+  const G=state.claudeGoals||[],n=G.filter(goalDone).length;
+  el.innerHTML='<div class="review-card" style="margin:0"><div style="display:flex;justify-content:space-between;margin-bottom:6px"><b>🎯 My goals</b><span class="small text3">'+(G.length?n+' of '+G.length+' done':'')+'</span></div>'
+    +(G.length?G.map((g,i)=>{const st=goalStatus(g);return '<div style="display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--border)"'+(g.type==='other'?' role="button" onclick="tickClaudeGoal('+i+')"':'')+'><span style="font-size:18px">'+(st.done?'✅':'⬜')+'</span><div><div class="small">'+escHtml(g.text)+'</div><div class="small text3">'+(st.done?'Done':escHtml(st.note))+'</div></div></div>';}).join(''):'<div class="small text2">No goals yet. Do a review and paste Claude’s goals in.</div>')
+    +'<button class="btn btn-ghost btn-full btn-sm" style="margin-top:8px" onclick="openAskClaude()">Review with Claude / edit goals</button></div>';
+}
+function saveClaudeGoals(){
+  state.claudeTargets=document.getElementById('ac-targets').value.trim();
+  state.claudeGoals=parseClaudeGoals(state.claudeTargets);save();renderHomeGoals();
+  document.getElementById('ac-savegoals').textContent='Saved ✓ '+state.claudeGoals.length+' on Home';
+}
 function openAskClaude(){
+  document.getElementById('ac-savegoals').textContent='Save goals to Home';
   document.getElementById('ac-goal').value=state.claudeGoal||'Build muscle (size) and lose fat';
   document.getElementById('ac-targets').value=state.claudeTargets||'';
   document.getElementById('ac-bw').value='';
