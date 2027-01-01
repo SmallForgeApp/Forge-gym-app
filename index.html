@@ -973,7 +973,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2027-01-01.4</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2027-01-01.5</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -983,7 +983,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
      count, plus a Start button. Deliberately lighter than modal-routine-detail (no history/PR
      stats) so it's fast to glance at while walking to the first machine. -->
 <div class="modal-overlay" id="modal-claude-due"><div class="modal" style="text-align:center"><div class="modal-handle"></div>
-<div style="padding:0 18px 20px"><div style="font-size:56px;margin:10px 0">📈</div><div class="modal-title">Your monthly review is due</div>
+<div style="padding:0 18px 20px"><div style="font-size:56px;margin:10px 0">📈</div><div class="modal-title" id="claude-due-title">Your monthly review is due</div>
 <div class="text2" style="margin:8px 0 20px;line-height:1.5">Two minutes: copy your training, paste it into Claude, and see your progress and what to do next.</div>
 <button class="btn btn-primary btn-full" style="padding:18px;font-size:17px" onclick="closeModal('modal-claude-due');setTimeout(openAskClaude,120)">Do my review</button>
 <button class="btn btn-ghost btn-full" style="margin-top:10px" onclick="snoozeClaudeReview()">Remind me in a week</button></div></div></div>
@@ -10900,6 +10900,7 @@ function renderActiveWorkout(){
       rendered.add(i);c.appendChild(buildExerciseCard(i));
     }
   });
+  try{const wg=workoutGoals();if(wg.length)c.firstElementChild.insertAdjacentHTML('afterend',goalNoteHtml(wg));}catch(e){console.error('goal note failed:',e);}
   updateWorkoutStats();updateWorkoutEstimate();initWorkoutReorder();scheduleSaveActiveWorkoutDraft();
   const extendRow=document.getElementById('extend-auto-session-row');
   if(extendRow)extendRow.style.display=activeWorkout?'':'none';
@@ -15527,6 +15528,7 @@ function buildExerciseCard(exIdx){
     +'<button class="btn btn-primary btn-full" style="margin-top:10px" onclick="savePEFeedback('+exIdx+')">Save Feedback</button>'
     +'</div>';
   setTimeout(()=>{renderSets(exIdx);renderPEFPanel(exIdx);updatePEFSummary(exIdx);},0);
+  try{const eg=openGoals().filter(g=>g.type==='lift'&&g.exId===ex.exId),hd=wrap.querySelector('.exercise-header');if(eg.length&&hd)hd.insertAdjacentHTML('afterend',goalNoteHtml(eg));}catch(e){console.error('goal note failed:',e);}
   return wrap;
 }
 
@@ -19567,7 +19569,7 @@ function drawHistoryTrendSparkline(canvasId,exId,cutoffDate){
 //   SupersetMin      = the same but for a whole superset group, shown on each member - supersets interleave, so their time can't be split per exercise.
 //   SlotSets         = completed sets in that exercise / superset (ExerciseMin or SupersetMin divided by this is the time per set).
 //   RestTarget/RestKind = the rest the timer was set to after this set (kind 'between' = the stopwatch between superset exercises, no target).
-const FORGE_BUILD='2027-01-01.4'; // written into every backup / routines export so a file says which build made it
+const FORGE_BUILD='2027-01-01.5'; // written into every backup / routines export so a file says which build made it
 // IsWarmup flags warm-up sets; WorkingSetNo counts only working sets (warm-ups blank), so "Set" (which counts every set) is not the only numbering.
 function csvWarmupCols(ex,i){
   const sets=ex.sets||[],s=sets[i],warm=!!(s&&s.type==='warmup');
@@ -21796,6 +21798,16 @@ function goalStatus(g){
   return{done:!!g.ticked,note:'tap to tick'};
 }
 function goalDone(g){return goalStatus(g).done;}
+// Goal reminders inside the workout (2027-01-01.5)
+function goalNoteHtml(list){
+  return '<div class="small" style="margin:0 16px 8px;padding:8px 10px;border:1px solid var(--accent2);border-radius:10px;line-height:1.5">'+list.map(g=>'🎯 Goal: '+escHtml(g.type==='lift'?g.w+'kg × '+g.reps.join(', '):g.text+(g.type==='total'?' ('+goalStatus(g).note+')':''))).join('<br>')+'</div>';
+}
+function openGoals(){return (state.claudeGoals||[]).filter(g=>!goalDone(g));}
+function workoutGoals(){
+  const m=((activeWorkout&&activeWorkout.name)||'').match(/\bD(\d+)\b/i);if(!m)return [];
+  const day=new RegExp('\\b(D|Day )'+m[1]+'\\b','i');
+  return openGoals().filter(g=>(g.type==='total'&&g.day&&day.test(g.day))||(g.type==='other'&&day.test(g.text)));
+}
 function tickClaudeGoal(i){const g=(state.claudeGoals||[])[i];if(!g||g.type!=='other')return;g.ticked=!g.ticked;save();renderHomeGoals();}
 function renderHomeGoals(){
   const el=document.getElementById('home-sec-goals');if(!el)return;
@@ -21823,7 +21835,8 @@ function prepareClaude(){
   if(w>0){(state.bodyWeights=state.bodyWeights||[]).unshift({date:new Date().toISOString(),weight:w});el.value='';}
   return buildClaudeText();
 }
-function markClaudeDone(){state.claudeReviewAt=new Date().toISOString();save();}
+function claudeGoalSig(){return (state.claudeGoals||[]).map(g=>g.at+g.text).join('|');}
+function markClaudeDone(){state.claudeEarlyFor=claudeGoalSig();state.claudeReviewAt=new Date().toISOString();save();}
 async function copyForClaude(){
   const t=prepareClaude(),b=document.getElementById('ac-copy');let ok=false;
   try{await navigator.clipboard.writeText(t);ok=true;}catch(_e){const a=document.createElement('textarea');a.value=t;document.getElementById('modal-ask-claude').appendChild(a);a.select();ok=document.execCommand('copy');a.remove();}
@@ -21839,7 +21852,10 @@ function maybeShowClaudeReview(){
   if(activeWorkout||modalStack.length||(state.history||[]).length<4)return;
   if(!document.getElementById('screen-home').classList.contains('active'))return;
   if(Date.now()<(state.claudeSnoozeUntil||0))return;
-  if(state.claudeReviewAt&&Date.now()-new Date(state.claudeReviewAt).getTime()<30*864e5)return;
+  const G=state.claudeGoals||[],n=G.filter(goalDone).length;
+  const early=G.length>=2&&n/G.length>=0.75&&state.claudeEarlyFor!==claudeGoalSig();
+  if(!early&&state.claudeReviewAt&&Date.now()-new Date(state.claudeReviewAt).getTime()<30*864e5)return;
+  document.getElementById('claude-due-title').textContent=early?n+' of '+G.length+' goals done. Time for new ones':'Your monthly review is due';
   openModal('modal-claude-due');
 }
 window.addEventListener('popstate',()=>{
