@@ -973,7 +973,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2027-01-01.5</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2027-01-01.8</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -993,10 +993,13 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
 <textarea id="ac-own" rows="2" placeholder="Anything else you want to ask (optional)" style="width:100%;margin-bottom:10px"></textarea>
 <label class="small text3">Goal</label><input id="ac-goal" type="text" style="width:100%;margin:4px 0 10px">
 <label class="small text3">Body weight today, kg (optional)</label><input id="ac-bw" type="number" inputmode="decimal" step="0.1" style="width:100%;margin:4px 0 12px">
+<label class="small text3">Equipment notes (optional)</label><input id="ac-equip" type="text" placeholder="e.g. cables are on a 2:1 pulley" style="width:100%;margin:4px 0 10px" onchange="state.claudeEquip=this.value.trim();save()">
+<label class="small" style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><input id="ac-remind" type="checkbox" style="width:auto" onchange="state.claudeRemindOff=!this.checked;save()">Remind me to do a monthly review</label>
 <button class="btn btn-primary btn-full" id="ac-copy" onclick="copyForClaude()">Copy for Claude</button>
 <button class="btn btn-ghost btn-full" style="margin-top:8px" onclick="saveForClaude()">Save as file instead</button>
 <div class="small text3" style="margin:14px 0 4px">After the review, paste Claude’s targets here. They’re checked next time.</div>
-<textarea id="ac-targets" rows="4" style="width:100%" ></textarea>
+<textarea id="ac-targets" rows="4" style="width:100%" placeholder="Paste new goals here. Saving replaces your current list."></textarea>
+<button class="btn btn-ghost btn-full btn-sm" style="margin-top:6px" onclick="document.getElementById('ac-targets').value=state.claudeTargets||''">Edit current goals</button>
 <button class="btn btn-ghost btn-full" id="ac-savegoals" style="margin-top:8px" onclick="saveClaudeGoals()">Save goals to Home</button>
 <button class="btn btn-ghost btn-full" style="margin-top:10px" onclick="closeModal('modal-ask-claude')">Done</button></div></div></div>
 <div class="modal-overlay" id="modal-help"><div class="modal"><div class="modal-handle"></div><div class="modal-title">Help &amp; Guide</div><div class="modal-body">
@@ -13371,11 +13374,7 @@ function getMuscleExpiringVolume(muscle,horizonDays,directOnly){
   const futureCutoff=new Date(Date.now()+(horizonDays-windowDays)*864e5);
   let sets=0;
   (state.history||[]).filter(w=>w&&new Date(w.date)>=nowCutoff&&new Date(w.date)<futureCutoff).forEach(w=>(w.exercises||[]).forEach(ex=>{
-    if(!ex)return;
-    const exData=getExercise(ex.exId);if(!exData)return;
-    const credit=getExerciseVolumeCredit(ex);
-    if(exData.muscle===muscle)sets+=credit;
-    else if(!directOnly&&exData.secondary&&exData.secondary.split(',').some(s=>s.trim()===muscle))sets+=credit*getSecondaryMuscleFraction(exData,muscle);
+    sets+=exerciseMuscleSets(ex)[muscle]||0;
   }));
   return Math.round(sets*10)/10;
 }
@@ -19569,7 +19568,7 @@ function drawHistoryTrendSparkline(canvasId,exId,cutoffDate){
 //   SupersetMin      = the same but for a whole superset group, shown on each member - supersets interleave, so their time can't be split per exercise.
 //   SlotSets         = completed sets in that exercise / superset (ExerciseMin or SupersetMin divided by this is the time per set).
 //   RestTarget/RestKind = the rest the timer was set to after this set (kind 'between' = the stopwatch between superset exercises, no target).
-const FORGE_BUILD='2027-01-01.5'; // written into every backup / routines export so a file says which build made it
+const FORGE_BUILD='2027-01-01.8'; // written into every backup / routines export so a file says which build made it
 // IsWarmup flags warm-up sets; WorkingSetNo counts only working sets (warm-ups blank), so "Set" (which counts every set) is not the only numbering.
 function csvWarmupCols(ex,i){
   const sets=ex.sets||[],s=sets[i],warm=!!(s&&s.type==='warmup');
@@ -20063,6 +20062,12 @@ function setReviewWindowMode(mode){
 // windowed differently so the toggle above can drive it. Deliberately a separate function (not a
 // refactor of getMuscleVolume) so Auto Session, ramps, and every other existing caller of
 // getMuscleVolume/getMuscleGroupVolumes are completely unaffected by this toggle.
+function exerciseMuscleSets(ex){
+  const d=ex&&getExercise(ex.exId);if(!d)return {};
+  const c=getExerciseVolumeCredit(ex),o={};
+  (d.secondary||'').split(',').map(x=>x.trim()).filter(Boolean).forEach(m=>{o[m]=c*getSecondaryMuscleFraction(d,m);});
+  o[d.muscle||'Other']=c;return o;
+}
 function getMuscleVolumeForReview(muscle){
   const wa=getReviewWindowStart();
   let sets=0;
@@ -21683,50 +21688,66 @@ For a monthly review, cover in this order:
 3. What I haven't noticed (gaps, neglected muscles, patterns).
 4. Keep / change / watch, with reasons. "Change nothing" is an acceptable answer.
 5. Teach me one thing, tied to my own numbers.
-6. Next month: two to four targets, in ONE code block I can copy back into my app, one per line, using only these forms:
-GOAL: lift | exact exercise name from the data | 100kg x 10,10,10
-GOAL: workouts | 4 a week | 2 weeks
-GOAL: bodyweight | under 86kg   (or over)
+6. Next month: two to four targets, in ONE code block I can paste into my app.
+HOW TO WRITE GOALS. The app reads this block and ticks goals itself, so follow it exactly. One goal per line, nothing else in the block:
+GOAL: lift | exact exercise name from the data | 60kg x 12,12,12,12
+ Ticks when ONE workout has that many working sets, each at that weight or more with at least those reps. RIR is not checked. Use weights I can load and the exact name, including any "·" parts. For bodyweight moves the weight is the added load (0kg is allowed).
 GOAL: total | 16 workouts | D2 x 3
-GOAL: average | 90kg or less | waist
+ Counts workouts logged after the goal is saved. The last part is optional and counts workouts whose name has that day code (D1, D2 and so on). Only one day code per goal.
+GOAL: workouts | 4 a week | 2 weeks
+ That many in each of that many Monday-to-Sunday weeks in a row.
+GOAL: average | 90.6kg or less | waist
+ Only for "or less". Needs 4 or more weigh-ins spread over 3 weeks or more inside a 4-week window. "| waist" is optional and also needs one waist measurement.
+GOAL: bodyweight | under 86kg   (or: over 86kg)
+ Ticks on any single weigh-in.
 GOAL: other | anything the app cannot measure
+ I tick it by hand. If it belongs to a plan day, write "Day 2" (with the number) in it so the app reminds me in that workout.
+Lift goals are shown on that exercise during a workout. Never use "other" for something a type above can measure. Goals have no deadline in the app, count only from when saved, and saving replaces the old list. Make them realistic for a month at my actual training frequency. I am asked to review again once three quarters are ticked, so do not make them all trivial.
 Check my previous targets and say whether I hit them.
 Say how sure you are and do not invent anything. Missing data means unknown. Compare like with like: rep counts at different weights or effort are not the same. Do not give a fat-loss verdict without body weight data.
-About the data: sets are weight(kg)xreps, warm-ups left out; RIR = reps left in reserve; for bodyweight moves the weight is added load; weekly sets count the main muscle only; cables are on a 2:1 pulley.`;
-function claudeSets(e){return (e.sets||[]).filter(s=>s.done&&s.type!=='warmup'&&(s.reps||s.repsL));}
+About the data: sets are weight(kg)xreps, warm-ups left out; RIR = reps left in reserve; for bodyweight moves the weight is added load; weekly sets include part-credit for secondary muscles; for one-side moves the reps shown are the weaker side.`;
+function claudeSets(e){return (e.sets||[]).filter(s=>s.done&&s.type!=='warmup'&&repsMetricOf(s)>0);}
 function buildClaudeText(){
   const q=document.getElementById('ac-q').value,own=document.getElementById('ac-own').value.trim(),day=d=>String(d||'').slice(0,10);
   const ex={};(state.exercises||[]).forEach(e=>ex[e.id]=e);
-  const nm=id=>ex[id]?ex[id].name.split(' · Bench (')[0]:'Deleted exercise';
+  const short=n=>n.split(' · Bench (')[0],seen={};(state.exercises||[]).forEach(e=>{seen[short(e.name)]=(seen[short(e.name)]||0)+1;});
+  const nm=id=>!ex[id]?'Deleted exercise':seen[short(ex[id].name)]>1?ex[id].name:short(ex[id].name);
   const H=(state.history||[]).slice().sort((a,b)=>new Date(a.date)-new Date(b.date));
-  const from=Date.now()-84*864e5,weeks={},best={},lines=[];
+  const monday=t=>{const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()-(d.getDay()+6)%7);return d;},key=d=>d.toLocaleDateString('en-CA');
+  const start=monday(Date.now());start.setDate(start.getDate()-77);
+  const weeks={},lines=[],SORE=['','healed early','just barely healed','still sore'];
+  if(H.length){const d=new Date(Math.max(start,monday(H[0].date)));while(d<=new Date()){weeks[key(d)]={};d.setDate(d.getDate()+7);}}
   H.forEach(h=>{
-    const recent=new Date(h.date).getTime()>=from,out=[];
-    const d=new Date(h.date);d.setDate(d.getDate()-(d.getDay()+6)%7);
-    const wk=d.toLocaleDateString('en-CA');
+    if(new Date(h.date)<start)return;
+    const out=[],wk=key(monday(h.date));weeks[wk]=weeks[wk]||{};
     (h.exercises||[]).forEach(e=>{
+      Object.entries(exerciseMuscleSets(e)).forEach(([m,v])=>{if(v)weeks[wk][m]=(weeks[wk][m]||0)+v;});
       const ss=claudeSets(e);if(!ss.length)return;
-      ss.forEach(s=>{const r=+(s.reps||s.repsL),w=+s.weight||0,v=w*(1+r/30),b=best[e.exId];if(w&&r<=15&&(!b||v>b.v))best[e.exId]={v,t:w+'x'+r+' on '+day(h.date)};});
-      if(!recent)return;
-      const m=(ex[e.exId]||{}).muscle||'Other';weeks[wk]=weeks[wk]||{};weeks[wk][m]=(weeks[wk][m]||0)+ss.length;
-      const f=e.feedback||{};
-      out.push('  '+nm(e.exId)+': '+ss.map(s=>(+s.weight||0)+'x'+(s.reps||s.repsL)+(s.rpe!=null&&s.rpe!==''?(e.useRIR||s.useRIR?' RIR':' RPE')+s.rpe:'')+(s.type&&s.type!=='normal'?' '+s.type:'')).join(', ')+(f.jointPain?' [joint pain '+f.jointPain+']':''));
+      const f=e.feedback||{},fb=[['pump',['flat','good','max']],['challenge',['easy','pretty good','pushed limits','too much']],['jointPain',['none','mild ache','sharp']]]
+        .filter(([k])=>f[k]!=null).map(([k,l])=>(k==='challenge'?'workload':k==='jointPain'?'joint pain':k)+': '+l[f[k]]);
+      out.push('  '+nm(e.exId)+': '+ss.map(s=>(+s.weight||0)+'x'+repsMetricOf(s)+(s.repsL!=null||s.repsR!=null?' (L'+(s.repsL||0)+' R'+(s.repsR||0)+')':'')+(s.rpe!=null&&s.rpe!==''?(e.useRIR||s.useRIR?' RIR':' RPE')+s.rpe:'')+(s.type&&s.type!=='normal'?' '+s.type:'')).join(', ')+(fb.length?' ['+fb.join(', ')+']':''));
     });
-    if(recent&&out.length){
-      const sore=Object.entries(h.muscleSoreness||{}).filter(x=>x[1]>0).map(x=>x[0]+' '+x[1]);
-      lines.push(day(h.date)+' '+h.name+(sore.length?' (soreness: '+sore.join(', ')+')':'')+(h.notes?' Note: '+h.notes:'')+'\n'+out.join('\n'));
+    if(out.length){
+      const sore=Object.entries(h.muscleSoreness||{}).filter(x=>SORE[x[1]]).map(x=>x[0]+' '+SORE[x[1]]),mins=Math.round((h.activeSecs||h.duration||0)/60);
+      lines.push(day(h.date)+' '+h.name+(mins?', '+mins+' min':'')+(sore.length?' (before training: '+sore.join(', ')+')':'')+(h.notes?' Note: '+h.notes:'')+'\n'+out.join('\n'));
     }
   });
+  const prs=Object.values(getAllExercisePRs()).flat().map(p=>nm(p.exId)+': '+[p.isBW?'':p.orm?'est. 1RM '+p.orm+'kg':'',p.weight?(p.isBW?'most added ':'heaviest ')+p.weight+'kg':'','most reps '+p.reps].filter(Boolean).join(', '));
+  const thisWeek=key(monday(Date.now()));
+  const physio=(state.physioHistory||[]).filter(p=>new Date(p.date)>=start).map(p=>day(p.date)+' '+(p.routineName||'Physio')+(p.durationSeconds?', '+Math.round(p.durationSeconds/60)+' min':'')).join('; ')||'none';
   const meso=(state.mesocycles||[]).find(m=>m.id===state.activeMesoId);
-  const plan=meso?(meso.routineIds||[]).map(id=>(state.routines||[]).find(r=>r.id===id)).filter(Boolean).map(r=>r.name+': '+r.exerciseIds.map(nm).join(', ')).join('\n'):'No active plan';
+  const line=r=>r.name+': '+(r.exerciseIds||[]).filter(id=>ex[id]).map(id=>{const n=getRoutineEffectiveSetCount(r,id),g=(r.repRanges||{})[id];return nm(id)+' '+n+' sets'+(g?' of '+g.min+'-'+g.max+' reps':'');}).join('; ')+(r.desc?' ['+r.desc+']':'');
+  const planned=meso?(meso.routineIds||[]).map(id=>(state.routines||[]).find(r=>r.id===id)).filter(Boolean):(state.routines||[]);
+  const plan=(meso?'':'No active meso. Saved routines:\n')+(planned.map(line).join('\n')||'none');
   const lm=Object.entries(state.volumeLandmarks||{}).map(([m,v])=>m+' '+v.mev+'-'+v.mrv).join(', ');
   const body=(state.bodyWeights||[]).map(b=>day(b.date)+' '+b.weight+'kg').sort().slice(-12).join(', ')||'none';
   const meas=(state.bodyMeasurements||[]).slice().sort((a,b)=>String(a.date).localeCompare(String(b.date))).map(x=>Object.entries(x).map(([k,v])=>k==='date'?day(v):k+' '+v).join(' ')).join('; ')||'none';
-  return [CLAUDE_BRIEF,'MY REQUEST: '+CLAUDE_Q[q]+(own?'\n'+own:''),'TODAY: '+day(new Date().toLocaleDateString('en-CA'))+'\nGOAL: '+(state.claudeGoal||'')+'\nTARGET WORKOUTS PER WEEK: '+state.weeklyWorkoutTarget,
-    'PREVIOUS TARGETS:\n'+((state.claudeGoals||[]).map(g=>g.text+(goalDone(g)?' [achieved]':' [not yet]')+' (set '+day(g.at)+')').join('\n')||'none yet'),'CURRENT PLAN:\n'+plan,'WEEKLY SET RANGES (minimum-maximum): '+lm,
+  return [CLAUDE_BRIEF+(state.claudeEquip?'\nMy equipment: '+state.claudeEquip:''),'MY REQUEST: '+CLAUDE_Q[q]+(own?'\n'+own:''),'TODAY: '+day(new Date().toLocaleDateString('en-CA'))+'\nGOAL: '+(state.claudeGoal||'')+'\nTARGET WORKOUTS PER WEEK: '+state.weeklyWorkoutTarget,
+    'PREVIOUS TARGETS:\n'+((state.claudeGoals||[]).map(g=>g.text+(goalDone(g)?' [achieved]':' [not yet: '+goalStatus(g).note+']')+' (set '+day(g.at)+')').join('\n')||'none yet'),'ACHIEVED GOALS SO FAR:\n'+((state.claudeAchieved||[]).map(a=>day(a.date)+' '+a.text).join('\n')||'none yet'),'CURRENT PLAN:\n'+plan,'CONTEXT: last workout '+(H.length?day(H[H.length-1].date):'never')+'. Muscle priorities: '+Object.entries(state.musclePriority||{}).map(x=>x[0]+' '+x[1]).join(', ')+'. Exercises marked injured: '+(Object.keys(state.injuredExercises||{}).map(nm).join(', ')||'none')+'.','WEEKLY SET RANGES (minimum-maximum): '+lm,
     'BODY WEIGHT: '+body+'\nMEASUREMENTS (cm): '+meas,
-    'SETS PER WEEK (week starting):\n'+Object.entries(weeks).map(([w,m])=>w+': '+Object.entries(m).map(x=>x[0]+' '+x[1]).join(', ')).join('\n'),
-    'BEST SETS EVER (up to 15 reps):\n'+Object.entries(best).map(([id,b])=>nm(id)+': '+b.t).join('\n'),
+    'SETS PER WEEK (week starting):\n'+Object.entries(weeks).map(([w,m])=>w+(w===thisWeek?' (in progress)':'')+': '+(Object.entries(m).map(x=>x[0]+' '+Math.round(x[1]*10)/10).join(', ')||'no training')).join('\n'),
+    'PERSONAL RECORDS:\n'+(prs.join('\n')||'none'),
+    'PHYSIO, LAST 12 WEEKS: '+physio,
     'WORKOUTS, LAST 12 WEEKS:\n'+lines.join('\n')].join('\n\n');
 }
 function parseClaudeGoals(text){
@@ -21738,7 +21759,7 @@ function parseClaudeGoals(text){
     let g={type:'other',text:type==='other'?p.slice(1).join(' | '):body},m;
     if(type==='lift'){
       const want=(p[1]||'').toLowerCase(),named=(state.exercises||[]).filter(e=>e.name.toLowerCase()===want||e.name.split(' · Bench (')[0].toLowerCase()===want);
-      const e=named.find(x=>(state.history||[]).some(h=>(h.exercises||[]).some(y=>y.exId===x.id)))||named[0];
+      const e=named.find(x=>x.name.toLowerCase()===want)||named.find(x=>(state.history||[]).some(h=>(h.exercises||[]).some(y=>y.exId===x.id)))||named[0];
       m=(p[2]||'').match(/([\d.]+)\s*kg\s*[x×]\s*([\d,\s]+)/i);
       g.text=p[1]+': '+p[2];
       if(e&&m)g={type,text:g.text,exId:e.id,w:+m[1],reps:m[2].split(',').map(Number).filter(Boolean)};
@@ -21765,11 +21786,14 @@ function goalStatus(g){
   const since=new Date(g.at).getTime(),H=(state.history||[]).filter(h=>new Date(h.date).getTime()>since);
   if(g.type==='lift'){
     const want=g.reps.slice().sort((a,b)=>b-a);
-    const done=H.some(h=>{
-      const got=(h.exercises||[]).filter(e=>e.exId===g.exId).flatMap(claudeSets).filter(s=>(+s.weight||0)>=g.w).map(s=>+(s.reps||s.repsL)).sort((a,b)=>b-a);
-      return want.every((r,i)=>got[i]>=r);
+    // Best single workout so far: most of the target reps covered at the goal weight or more.
+    let best=[],score=0,on='';
+    H.forEach(h=>{
+      const got=(h.exercises||[]).filter(e=>e.exId===g.exId).flatMap(claudeSets).filter(s=>isVolumeSet(s)&&(+s.weight||0)>=g.w).map(repsMetricOf).sort((a,b)=>b-a).slice(0,want.length);
+      const sc=want.reduce((n,r,i)=>n+Math.min(got[i]||0,r),0),full=want.every((r,i)=>got[i]>=r);
+      if(sc>score||(full&&!on)){best=got;score=sc;if(full&&!on)on=h.date;}
     });
-    return{done,note:'ticks itself'};
+    return{done:!!on,on,note:best.length?'best so far: '+best.join(', ')+' at '+g.w+'kg':'nothing at '+g.w+'kg yet'};
   }
   if(g.type==='workouts'){
     const monday=t=>{const d=new Date(t);d.setHours(12,0,0,0);d.setDate(d.getDate()-(d.getDay()+6)%7);return d.toLocaleDateString('en-CA');};
@@ -21798,7 +21822,7 @@ function goalStatus(g){
   return{done:!!g.ticked,note:'tap to tick'};
 }
 function goalDone(g){return goalStatus(g).done;}
-// Goal reminders inside the workout (2027-01-01.5)
+// Goal reminders inside the workout (2027-01-01.7)
 function goalNoteHtml(list){
   return '<div class="small" style="margin:0 16px 8px;padding:8px 10px;border:1px solid var(--accent2);border-radius:10px;line-height:1.5">'+list.map(g=>'🎯 Goal: '+escHtml(g.type==='lift'?g.w+'kg × '+g.reps.join(', '):g.text+(g.type==='total'?' ('+goalStatus(g).note+')':''))).join('<br>')+'</div>';
 }
@@ -21809,22 +21833,43 @@ function workoutGoals(){
   return openGoals().filter(g=>(g.type==='total'&&g.day&&day.test(g.day))||(g.type==='other'&&day.test(g.text)));
 }
 function tickClaudeGoal(i){const g=(state.claudeGoals||[])[i];if(!g||g.type!=='other')return;g.ticked=!g.ticked;save();renderHomeGoals();}
+// Keeps a dated record of achieved goals, so saving a new list doesn't erase the wins.
+function syncAchievedGoals(){
+  let A=(state.claudeAchieved||[]).slice(),changed=false;
+  (state.claudeGoals||[]).forEach(g=>{
+    const key=g.at+'|'+g.text,st=goalStatus(g),i=A.findIndex(a=>a.key===key);
+    if(st.done&&i<0){A.push({key,text:g.text,date:st.on||new Date().toISOString()});changed=true;}
+    if(!st.done&&i>-1){A.splice(i,1);changed=true;}
+  });
+  if(changed){state.claudeAchieved=A;save();}
+}
+function achievedHtml(){
+  const A=(state.claudeAchieved||[]).slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+  return A.length?'<details style="margin-top:8px"><summary class="small text2" style="padding:6px 0;cursor:pointer">🏆 Achieved ('+A.length+')</summary>'+A.map(a=>'<div class="small" style="padding:6px 0;border-top:1px solid var(--border)">'+escHtml(a.text)+'<div class="text3">'+new Date(a.date).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})+'</div></div>').join('')+'</details>':'';
+}
 function renderHomeGoals(){
   const el=document.getElementById('home-sec-goals');if(!el)return;
+  syncAchievedGoals();
   const G=state.claudeGoals||[],n=G.filter(goalDone).length;
   el.innerHTML='<div class="review-card" style="margin:0"><div style="display:flex;justify-content:space-between;margin-bottom:6px"><b>🎯 My goals</b><span class="small text3">'+(G.length?n+' of '+G.length+' done':'')+'</span></div>'
     +(G.length?G.map((g,i)=>{const st=goalStatus(g);return '<div style="display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--border)"'+(g.type==='other'?' role="button" onclick="tickClaudeGoal('+i+')"':'')+'><span style="font-size:18px">'+(st.done?'✅':'⬜')+'</span><div><div class="small">'+escHtml(g.text)+'</div><div class="small text3">'+(st.done?'Done':escHtml(st.note))+'</div></div></div>';}).join(''):'<div class="small text2">No goals yet. Do a review and paste Claude’s goals in.</div>')
+    +achievedHtml()
     +'<button class="btn btn-ghost btn-full btn-sm" style="margin-top:8px" onclick="openAskClaude()">Review with Claude / edit goals</button></div>';
 }
 function saveClaudeGoals(){
+  if(!document.getElementById('ac-targets').value.trim()){document.getElementById('ac-savegoals').textContent='Paste the new goals first';return;}
+  syncAchievedGoals();
   state.claudeTargets=document.getElementById('ac-targets').value.trim();
   state.claudeGoals=parseClaudeGoals(state.claudeTargets);save();renderHomeGoals();
-  document.getElementById('ac-savegoals').textContent='Saved ✓ '+state.claudeGoals.length+' on Home';
+  const hand=state.claudeGoals.filter(g=>g.type==='other').length;
+  document.getElementById('ac-savegoals').textContent='Saved ✓ '+(state.claudeGoals.length-hand)+' tick themselves, '+hand+' you tick';
 }
 function openAskClaude(){
   document.getElementById('ac-savegoals').textContent='Save goals to Home';
   document.getElementById('ac-goal').value=state.claudeGoal||'Build muscle (size) and lose fat';
-  document.getElementById('ac-targets').value=state.claudeTargets||'';
+  document.getElementById('ac-targets').value='';
+  document.getElementById('ac-remind').checked=!state.claudeRemindOff;
+  document.getElementById('ac-equip').value=state.claudeEquip||'';
   document.getElementById('ac-bw').value='';
   document.getElementById('ac-copy').textContent='Copy for Claude';
   openModal('modal-ask-claude');
@@ -21836,7 +21881,7 @@ function prepareClaude(){
   return buildClaudeText();
 }
 function claudeGoalSig(){return (state.claudeGoals||[]).map(g=>g.at+g.text).join('|');}
-function markClaudeDone(){state.claudeEarlyFor=claudeGoalSig();state.claudeReviewAt=new Date().toISOString();save();}
+function markClaudeDone(){if(document.getElementById('ac-q').value!=='review'){save();return;}state.claudeEarlyFor=claudeGoalSig();state.claudeReviewAt=new Date().toISOString();save();}
 async function copyForClaude(){
   const t=prepareClaude(),b=document.getElementById('ac-copy');let ok=false;
   try{await navigator.clipboard.writeText(t);ok=true;}catch(_e){const a=document.createElement('textarea');a.value=t;document.getElementById('modal-ask-claude').appendChild(a);a.select();ok=document.execCommand('copy');a.remove();}
@@ -21849,7 +21894,7 @@ function saveForClaude(){
 }
 function snoozeClaudeReview(){state.claudeSnoozeUntil=Date.now()+7*864e5;save();closeModal('modal-claude-due');}
 function maybeShowClaudeReview(){
-  if(activeWorkout||modalStack.length||(state.history||[]).length<4)return;
+  if(state.claudeRemindOff||activeWorkout||modalStack.length||(state.history||[]).length<4)return;
   if(!document.getElementById('screen-home').classList.contains('active'))return;
   if(Date.now()<(state.claudeSnoozeUntil||0))return;
   const G=state.claudeGoals||[],n=G.filter(goalDone).length;
