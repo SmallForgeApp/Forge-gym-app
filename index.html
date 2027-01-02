@@ -973,7 +973,7 @@ body.light-mode{--bg:#F0F2F5;--bg2:#FFFFFF;--bg3:#E8EAF0;--bg4:#D8DCE8;--text:#0
       </div>
     </div>
 
-    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2027-01-01.9</div>
+    <div style="padding:20px 16px 20px" class="small text3" id="build-stamp">FORGE build 2027-01-02.2</div>
   </div>
   <div class="bottom-nav" id="nav-settings"></div>
 </div>
@@ -4933,7 +4933,7 @@ function applyPlannedSetCount(sets,n){
   if(have>n){let seen=0;return sets.filter(s=>!isNorm(s)||(++seen<=n));}
   const proto=sets.slice().reverse().find(isNorm)||newSet();
   const out=sets.slice();
-  for(let k=have;k<n;k++){const c={...proto,done:false};delete c._rampExtra;delete c.routineSet;out.push(c);}
+  for(let k=have;k<n;k++){const c=freshSetFrom(proto);delete c._rampExtra;delete c.routineSet;out.push(c);}
   return out;
 }
 function clearPlannedSetCounts(workout){
@@ -6485,12 +6485,13 @@ function reassessMuscleLandmark(m,muscle){
   const since=new Date(p.activeSince);
   const sessions=(state.history||[]).filter(w=>w&&w.mesoId===m.id&&new Date(w.date)>=since);
   if(!sessions.length)return;
+  if(!state.volumeLandmarks[muscle])return;
   const lm=getMuscleLandmarks(muscle);
   const oldMRV=lm.mrv;
   let anyHold=false,anyJointPain=false;
   const perWeek={};
   sessions.forEach(w=>{
-    const wk=Math.floor(new Date(w.date).getTime()/(7*864e5));
+    const wk=getAppWeekStartMs(new Date(w.date).getTime());
     (w.exercises||[]).forEach(ex=>{
       const exData=getExercise(ex.exId);if(!exData||exData.muscle!==muscle)return;
       perWeek[wk]=(perWeek[wk]||0)+ex.sets.filter(s=>s.done&&isVolumeSet(s)).length;
@@ -6521,12 +6522,13 @@ function reassessVolumeLandmarks(m){
     (r.exerciseIds||[]).forEach(id=>{const ex=getExercise(id);if(ex&&ex.muscle)muscles.add(ex.muscle);});
   });
   muscles.forEach(muscle=>{
+    if(!state.volumeLandmarks[muscle])return;
     const lm=getMuscleLandmarks(muscle);
     const oldMRV=lm.mrv;
     let anyHold=false,anyJointPain=false;
     const perWeek={};
     passSessions.forEach(w=>{
-      const wk=Math.floor(new Date(w.date).getTime()/(7*864e5));
+      const wk=getAppWeekStartMs(new Date(w.date).getTime());
       (w.exercises||[]).forEach(ex=>{
         const exData=getExercise(ex.exId);if(!exData||exData.muscle!==muscle)return;
         perWeek[wk]=(perWeek[wk]||0)+ex.sets.filter(s=>s.done&&isVolumeSet(s)).length;
@@ -6587,7 +6589,9 @@ function advanceMesoProgress(m,loggedExercises){
 
   const wasLast=m.currentPos===ids.length-1;
   m.currentPos=(m.currentPos+1)%ids.length;
-  if(!wasLast)return; // rotation not complete yet — nothing else to do
+  const deloadCounted=m.phase==='deload'&&m.deloadLeft>0; // saves from before this count end at the wrap, as they did
+  if(deloadCounted){if(--m.deloadLeft>0)return;}
+  else if(!wasLast)return;
   m.rotationWorkoutCount=0; // whatever rotation starts next begins fresh
 
   if(m.plainMode){m.rotationsDone=(m.rotationsDone||0)+1;m.phase='training';return;} // 2026-12-20: run routines as written loops forever - no deload, no finish, no reset
@@ -6755,6 +6759,7 @@ function enterDeloadPhase(m){
   // the whole NEXT pass, not just this transition.
   m.trueFailureAnchor=getSmoothedRotationBaseline(m,m.rotationsDone||1);
   m.phase='deload';
+  m.deloadLeft=(m.routineIds||[]).length;
   // Prompt a measurements check-in (weight, bicep, etc.) before the deload's first workout —
   // shown in place of the next routine on home/mesocycles until the user starts or skips it.
   m.measurementsPending=true;
@@ -6879,7 +6884,9 @@ function getMesoSetAdjustments(m,exId,routineId,repRange){
     const rirActive=m.rirRampEnabled&&m.rirRepTargetEnabled;
     const rirInfo=rirActive?getMesoTargetRIR(m):null;
     const rirReps=(rirInfo&&!rirInfo.deload)?getRIRAnchoredReps(m,exId,rirInfo.rir):null;
-    const isFirstOfPass=(m.passWorkoutCount||0)===0;
+    // also true the first time each lift comes back after a deload, so later routines don't restart from deload weights
+    const lastDone=(state.history||[]).find(w=>(w.exercises||[]).some(e=>e.exId===exId&&e.sets.some(x=>x.done)));
+    const isFirstOfPass=(m.passWorkoutCount||0)===0||!!(lastDone&&lastDone.deload&&lastDone.mesoId===m.id);
     const resetBase=isFirstOfPass?((m.pendingResetBaseline||{})[exId]||null):null;
     if(!rirReps&&!resetBase)return null; // no override — normal history-based progression applies
     let len=rirReps?rirReps.length:resetBase.length;
@@ -8427,7 +8434,7 @@ function getMesoReviewData(m){
     (w.exercises||[]).forEach(ex=>{
       const exData=getExercise(ex.exId);
       if(!exData)return;
-      const normalSets=(ex.sets||[]).filter(s=>s.done&&(!s.type||s.type==='normal'));
+      const normalSets=(ex.sets||[]).filter(s=>s.done&&isPRSet(s));
       if(!normalSets.length)return;
       // "Top set" = the HEAVIEST logged normal set that session, not simply the first one in
       // array order (2026-08-08 fix — user's report: Squat/Deadlift kept showing "no change" here
@@ -8646,7 +8653,7 @@ function getExerciseOrmSeries(exId){
   (state.history||[]).slice().reverse().forEach(w=>{
     if(!w)return;
     const found=(w.exercises||[]).find(e=>e&&e.exId===exId);if(!found)return;
-    const done=(found.sets||[]).filter(s=>s&&s.done&&(!s.type||s.type==='normal'));
+    const done=(found.sets||[]).filter(s=>s&&s.done&&isPRSet(s));
     if(!done.length)return;
     const val=Math.max(...done.map(s=>calcTrendORM(s.weight||0,repsMetricOf(s))));
     if(val>0)points.push({date:new Date(w.date),val});
@@ -9432,6 +9439,7 @@ function startMesoRoutine(mi){
   beginRoutineWithSorenessCheck(routineIdx);
 }
 
+const SKIP_UNDO_KEYS=['currentPos','rotationsDone','repeatsDone','phase','passWorkoutCount','rotationWorkoutCount','baselines','rotationBaselines','preDeloadBaselines','pendingResetBaseline','skipLog','extraRotationCredits','muscleVolumeProgress','rirRampTimeFractionHighWater','rirRampAnchorTotal','rotationsPerMeso','baseRotationsPerMeso','priorityMuscles','priorityPromptPending','deloadLeft'];
 function skipMesoRoutine(mi){
   forgeConfirm(
     'Skip This Workout?',
@@ -9441,7 +9449,8 @@ function skipMesoRoutine(mi){
       if(!m)return;
       const ids=m.routineIds||[];
       let skipEntryId=null;
-      const prevCurrentPos=m.currentPos,prevRotationsDone=m.rotationsDone,prevPhase=m.phase;
+      const prevPhase=m.phase;
+      const before=JSON.stringify({m:Object.fromEntries(SKIP_UNDO_KEYS.map(k=>[k,m[k]===undefined?null:m[k]])),lm:state.volumeLandmarks});
       if(ids.length&&m.currentPos!=null){
         if(!m.skipLog)m.skipLog=[];
         skipEntryId=uid();
@@ -9452,7 +9461,7 @@ function skipMesoRoutine(mi){
       // same phase; if it happened to trigger deload entry, that's already snapshotted
       // baselines and cleared skipLog on its own, too intertwined to safely unwind here.
       if(skipEntryId&&m.phase===prevPhase){
-        m.undoSkip={prevCurrentPos,prevRotationsDone,skipEntryId};
+        m.undoSkip={before,skipEntryId};
       }
       save();
       renderMesocycles();
@@ -9480,8 +9489,8 @@ function undoLastSkip(mi){
   const m=state.mesocycles[mi];
   if(!m||!m.undoSkip)return;
   const u=m.undoSkip;
-  m.currentPos=u.prevCurrentPos;
-  m.rotationsDone=u.prevRotationsDone;
+  if(u.before){const p=JSON.parse(u.before);Object.assign(m,p.m);state.volumeLandmarks=p.lm;}
+  else{m.currentPos=u.prevCurrentPos;m.rotationsDone=u.prevRotationsDone;}
   if(m.skipLog)m.skipLog=m.skipLog.filter(s=>s.id!==u.skipEntryId);
   m.undoSkip=null;
   save();
@@ -9755,11 +9764,12 @@ let sorenessDraft={},pendingSorenessRoutineIdx=null,pendingVolumeMode='extra',pe
 // several short-rest bursts of shrinking size, not one continuation) — sized so their combined
 // reps land close to refReps (the reps of the set being replaced), capped at 4 bursts so it
 // doesn't taper into meaningless 1-rep bursts forever.
+const MYO_MAX_BURSTS=2;
 function buildMyoBurstChain(refReps,isUni){
   const bursts=[];
   let remaining=refReps,frac=0.4;
   // Capped at 2 bursts (2026-08-11, user's explicit request — was 4).
-  for(let i=0;i<2&&remaining>0.5;i++){
+  for(let i=0;i<MYO_MAX_BURSTS&&remaining>0.5;i++){
     let n=Math.max(1,Math.round(refReps*frac));
     n=Math.min(n,Math.ceil(remaining));
     bursts.push(isUni?{reps:null,repsL:n,repsR:n,done:false}:{reps:n,repsL:null,repsR:null,done:false});
@@ -10022,6 +10032,13 @@ function confirmSorenessAndStartAutoSession(){
 // see getMesoVolumeSuggestions) — false for a preview call, true only when a workout is actually
 // starting; everything else here is pure/read-only (getMesoVolumeSuggestions and
 // getMesoSetAdjustments are both already documented read-only for exactly this reason).
+// A new, unticked copy of an earlier set. Myo bursts are copied too: a shallow copy kept last time's ticks and let edits change History.
+function freshSetFrom(s){
+  const c={...s,done:false};
+  delete c.doneAt;delete c.restTarget;delete c.restKind;
+  if(c.myoBursts)c.myoBursts=c.myoBursts.slice(0,MYO_MAX_BURSTS).map(b=>({...b,done:false}));
+  return c;
+}
 function buildRoutineSeedPlan(routineIdx,commit){
   const r=state.routines[routineIdx];if(!r)return null;
   const activeMeso=activeMesoContext?state.mesocycles[activeMesoContext.mesoIdx]:null;
@@ -10137,7 +10154,7 @@ function buildRoutineSeedPlan(routineIdx,commit){
     const useRIR=useRIRForAuto;
     // Strip any Partials set that replayed in from the last logged session for this exercise —
     // it must never leak into a rotation other than the one it was actually added for.
-    let sets=(prev.length?prev.map(s=>({...s,done:false})):[newSet()]).filter(s=>s.type!=='partials');
+    let sets=(prev.length?prev.map(freshSetFrom):[newSet()]).filter(s=>s.type!=='partials');
     if(!sets.length)sets=[newSet()];
     const plannedN=(r.setCounts&&r.setCounts[id])|0; // from the routine editor — see applyPlannedSetCount
     if(plannedN>0)sets=applyPlannedSetCount(sets,plannedN);
@@ -11947,9 +11964,9 @@ const SWAP_SAME={'Chest Press':'Bench Press','Cable Fly / Crossover':'Chest Fly'
 function swapTitle(e){return e.name.split(' \u00b7 ').filter(x=>x!==e.machine&&x!=='Unilateral').join(' \u00b7 ')||e.name;}
 function swapLast(id){
   for(const w of state.history||[]){
-    const ex=((w&&w.exercises)||[]).find(e=>e&&e.exId===id),done=ex?(ex.sets||[]).filter(x=>x.done):[];
+    const ex=((w&&w.exercises)||[]).find(e=>e&&e.exId===id),done=ex?(ex.sets||[]).filter(x=>x.done&&isVolumeSet(x)):[];
     if(!done.length)continue;
-    const reps=x=>Number(x.reps||x.repsL)||0,best=done.slice().sort((x,y)=>(Number(y.weight)||0)-(Number(x.weight)||0)||reps(y)-reps(x))[0];
+    const reps=repsMetricOf,best=done.slice().sort((x,y)=>(Number(y.weight)||0)-(Number(x.weight)||0)||reps(y)-reps(x))[0];
     return 'last '+(Number(best.weight)?best.weight+'kg \u00d7 '+reps(best):reps(best)+' reps');
   }
   return '';
@@ -12535,7 +12552,7 @@ function getAutoRoutineLastExposure(muscle){
     if(!w||getGMT430DayIndex(new Date(w.date).getTime())!==dayIdx)return;
     (w.exercises||[]).forEach(e=>{
       const exData=getExercise(e.exId);
-      if(exData&&exData.muscle===muscle&&!isExerciseInjured(e.exId))sets+=(e.sets||[]).filter(s=>s.done&&s.type!=='warmup').length;
+      if(exData&&exData.muscle===muscle&&!isExerciseInjured(e.exId))sets+=getExerciseVolumeCredit(e);
     });
   });
   return{daysSince:getGMT430DayIndex(Date.now())-dayIdx,sets};
@@ -13905,7 +13922,8 @@ function buildAutoSession(mesoIdx,minutesAvailable,setsBudget){
     return da-db;
   });
   const fairnessOrder=pullForwardCandidates.concat(orderedMuscles.filter(mu=>!pullForwardCandidates.includes(mu)));
-  let sessionPulledForwardSoFar=0;
+  let sessionPulledForwardSoFar=0,easyCarry=0;
+  const easy=getAutoRoutineDailyReadinessFactor();
   fairnessOrder.forEach(muscle=>{
     if(isAutoRoutineMuscleFullyResting(muscle))return;
     const doseInfo=getMuscleExposureDose(muscle,activeSet,picks);
@@ -13927,7 +13945,8 @@ function buildAutoSession(mesoIdx,minutesAvailable,setsBudget){
       if(allowedPulledForward>0&&!servedMuscles.includes(muscle))servedMuscles.push(muscle);
     }
     if(!need||need<=0)return;
-    const target=Math.min(Math.round(need),getMuscleExposureCap(muscle));
+    const target=Math.min(Math.max(0,Math.round(need+easyCarry)),getMuscleExposureCap(muscle));
+    if(easy<1)easyCarry=Math.max(-0.5,Math.min(0.5,need+easyCarry-target));
     for(let i=0;i<target;i++){if(!growMuscleOneSet(picks,muscle,activeSet))break;}
   });
   const totalSets=()=>picks.reduce((a,p)=>a+p.sets,0);
@@ -14028,7 +14047,8 @@ function buildAutoSession(mesoIdx,minutesAvailable,setsBudget){
         }
       }
     }
-  }else if(totalSets()>0&&totalSets()<AUTO_ROUTINE_MIN_SESSION_SETS){
+  }else if(totalSets()>0&&totalSets()<Math.round(AUTO_ROUTINE_MIN_SESSION_SETS*easy)){
+    const floorSets=Math.round(AUTO_ROUTINE_MIN_SESSION_SETS*easy);
     // §2 (handover spec, 2026-09-05): default/blank mode, below the minimum floor — pad using the
     // identical two-stage fill (same ordering, same eligibility/cap rules) against a set-count
     // target instead of a budget ceiling. "genuinely eligible work exists, just less than the floor"
@@ -14054,25 +14074,25 @@ function buildAutoSession(mesoIdx,minutesAvailable,setsBudget){
     const padFill=mu=>{const aim=padAim(mu);return aim>0?Math.max(padDelivered(mu,'week'),padDelivered(mu,'rolling'))/aim:99;};
     const padEligible=orderedMuscles.filter(mu=>!isAutoRoutineMuscleFullyResting(mu)&&getMuscleExposureInfo(mu,activeSet).eligible);
     let progressed=true;
-    while(totalSets()<AUTO_ROUTINE_MIN_SESSION_SETS&&progressed){
+    while(totalSets()<floorSets&&progressed){
       progressed=false;
       const shortNow=padEligible.filter(mu=>padShortBy(mu)>0.05).sort((x,y)=>padShortBy(y)-padShortBy(x));
       for(const muscle of shortNow){
-        if(totalSets()>=AUTO_ROUTINE_MIN_SESSION_SETS)break;
+        if(totalSets()>=floorSets)break;
         if(padShortBy(muscle)<=0.05)continue; // sets already added in this pass may have closed its gap
         if(growMuscleOneSet(picks,muscle,activeSet))progressed=true;
       }
     }
     progressed=true;
-    while(totalSets()<AUTO_ROUTINE_MIN_SESSION_SETS&&progressed){
+    while(totalSets()<floorSets&&progressed){
       progressed=false;
       const byRoom=padEligible.slice().sort((x,y)=>padFill(x)-padFill(y));
       for(const muscle of byRoom){
-        if(totalSets()>=AUTO_ROUTINE_MIN_SESSION_SETS)break;
+        if(totalSets()>=floorSets)break;
         if(growMuscleOneSet(picks,muscle,activeSet))progressed=true;
       }
     }
-    if(totalSets()<AUTO_ROUTINE_MIN_SESSION_SETS){
+    if(totalSets()<floorSets){
       picks.length=0;
       picks.autoRoutineBelowFloor=true; // real 3rd state — confirmAutoSession checks this to show "No session due" instead of either a tiny session or the plain "nothing due" message
     }
@@ -15516,7 +15536,7 @@ function buildExerciseCard(exIdx){
     +'<div class="exercise-actions">'
     +'<div class="add-set-pill" role="group" aria-label="Add a set">'
     +'<button class="add-set-pill-half add-set-pill-routine" onclick="addSet('+exIdx+',true)" title="Carries forward — future workouts from this routine will start with this set too">＋ Routine Set</button>'
-    +'<button class="add-set-pill-half add-set-pill-workout" onclick="addSet('+exIdx+',false)" title="This workout only — won\'t be seeded into future workouts from this routine">＋ This Workout Only</button>'
+    +'<button class="add-set-pill-half add-set-pill-workout" onclick="addSet('+exIdx+',false)" title="This workout only — won\'t be seeded into future workouts from this routine">＋ Today Only</button>'
     +'</div>'
     +'<button class="btn btn-accent2 btn-sm" onclick="openTimerModal()" aria-label="Rest timer">'+ICO('timer')+'</button>'
     +'<button class="btn btn-ghost btn-sm" onclick="openEditExerciseModal('+exIdx+')" aria-label="Edit exercise">'+ICO('edit')+'</button>'
@@ -16065,7 +16085,7 @@ function addExerciseToWorkout(exId){
   const uni=!!(getExercise(exId)||{}).uni;
   const sets=prev.length?prev.map(p=>({type:p.type||'normal',weight:0,reps:0,...(uni?{repsL:0,repsR:0}:{}),rpe:null,done:false,
     prevWeight:p.weight||0,prevReps:p.reps||0,prevRepsL:p.repsL||0,prevRepsR:p.repsR||0,prevRpe:p.rpe,
-    ...(p.myoBursts?{myoBursts:p.myoBursts.map(b=>({...b,done:false}))}:{})})):[newSet()];
+    ...(p.myoBursts?{myoBursts:p.myoBursts.slice(0,MYO_MAX_BURSTS).map(b=>({...b,done:false}))}:{})})):[newSet()];
   activeWorkout.exercises.push({exId,sets,supersetGroup:null,repRange:null,useRIR:false});
   try{autoLinkNewSessionExercise(activeWorkout.exercises.length-1);}catch(e){console.error('auto-link of added exercise failed:',e);}
   renderActiveWorkout();
@@ -17833,7 +17853,7 @@ function getExerciseRepRangeRecords(exId){
   (state.history||[]).forEach(w=>{
     (w&&w.exercises||[]).forEach(ex=>{
       if(!ex||ex.exId!==exId)return;
-      (ex.sets||[]).filter(s=>s&&s.done&&(!s.type||s.type==='normal')).forEach(s=>{
+      (ex.sets||[]).filter(s=>s&&s.done&&isPRSet(s)).forEach(s=>{
         const reps=repsMetricOf(s);if(reps<1)return;
         allSets.push({weight:s.weight||0,reps,date:w.date});
       });
@@ -17872,7 +17892,7 @@ function renderProgressHistoryTab(){
     const dateStr=d.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'})+' at '+d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
     const rows=sess.sets.map((s,i)=>{
       const hasSplit=s.repsL!=null||s.repsR!=null;
-      const loadStr=(s.weight||'BW')+'kg × '+(hasSplit?(s.repsL||0)+'/'+(s.repsR||0):s.reps);
+      const loadStr=(s.weight?s.weight+'kg':'BW')+' × '+(hasSplit?(s.repsL||0)+'/'+(s.repsR||0):s.reps);
       return '<div style="display:flex;justify-content:space-between;padding:3px 0"><span class="small text2">'+(i+1)+'  '+loadStr+'</span><span class="small" style="color:var(--accent);font-family:monospace">'+s.orm+'</span></div>';
     }).join('');
     return '<div class="review-card" style="margin:0 0 10px">'
@@ -18026,7 +18046,7 @@ function renderProgressChart(){
     +'<div class="week-stat" style="flex:1"><div class="week-stat-val">'+points.length+'</div><div class="week-stat-lbl">Sessions</div></div></div>';
   let latestSets=[];
   for(let i=0;i<(state.history||[]).length;i++){const w=state.history[i];const f=(w&&w.exercises||[]).find(e=>e&&e.exId===progressExId);if(f&&(f.sets||[]).some(s=>s&&s.done)){latestSets=(f.sets||[]).filter(s=>s&&s.done);break;}}
-  ormEl.innerHTML=latestSets.length?latestSets.map((s,i)=>{const hasSplit=s.repsL!=null||s.repsR!=null;return'<div class="orm-row"><span>Set '+(i+1)+': '+(s.weight||'BW')+'kg x '+(hasSplit?(s.repsL||0)+'/'+(s.repsR||0):s.reps)+' reps</span><span style="color:var(--accent);font-family:monospace">~'+calcORM(s.weight||0,repsMetricOf(s))+'kg</span></div>';}).join(''):'<div class="small text2">No recent data</div>';
+  ormEl.innerHTML=latestSets.length?latestSets.map((s,i)=>{const hasSplit=s.repsL!=null||s.repsR!=null;return'<div class="orm-row"><span>Set '+(i+1)+': '+(s.weight?s.weight+'kg':'BW')+' x '+(hasSplit?(s.repsL||0)+'/'+(s.repsR||0):s.reps)+' reps</span><span style="color:var(--accent);font-family:monospace">~'+calcORM(s.weight||0,repsMetricOf(s))+'kg</span></div>';}).join(''):'<div class="small text2">No recent data</div>';
 }
 
 // ── FINISH WORKOUT ──
@@ -19066,6 +19086,9 @@ function mergeSplitLifts(){
   invalidatePRCache();save();
 }
 function performExerciseMerge(sourceId,targetId){
+  if(sourceId!==targetId)(state.mesocycles||[]).forEach(m=>[m.baselines,...Object.values(m.rotationBaselines||{})].forEach(t=>{
+    if(t&&t[sourceId]!==undefined){if(t[targetId]===undefined)t[targetId]=t[sourceId];delete t[sourceId];}
+  }));
   (state.history||[]).forEach(w=>{
     if(!w)return;
     (w.exercises||[]).forEach(ex=>{if(ex&&ex.exId===sourceId)ex.exId=targetId;});
@@ -19327,7 +19350,7 @@ function openHistoryDetail(id){
         const rpe=s.rpe!=null?'<span style="color:var(--orange)"> · '+(useRIR?'RIR ':'RPE ')+s.rpe+'</span>':'';
         const hasSplitH=s.repsL!=null||s.repsR!=null;
         const isPR=prFlags[ex.exId]&&prFlags[ex.exId][i];
-        html+='<div class="small text2" style="padding:3px 0">Set '+(i+1)+' <span class="badge '+t.badgeClass+'">'+t.label+'</span> — '+(s.weight||'BW')+'kg x '+(hasSplitH?(s.repsL||0)+'/'+(s.repsR||0):s.reps)+' reps'+rpe+(isPR?' <span style="color:var(--accent)">🏆 PR</span>':'')+'</div>';
+        html+='<div class="small text2" style="padding:3px 0">Set '+(i+1)+' <span class="badge '+t.badgeClass+'">'+t.label+'</span> — '+(s.weight?s.weight+'kg':'BW')+' x '+(hasSplitH?(s.repsL||0)+'/'+(s.repsR||0):s.reps)+' reps'+rpe+(isPR?' <span style="color:var(--accent)">🏆 PR</span>':'')+'</div>';
         if(s.rpe!=null)allEff.push(useRIR?(10-s.rpe):s.rpe);
       }
     });
@@ -19390,7 +19413,7 @@ function rerunHistoryWorkout(){
       // Same rows the workout had (every set type it carried), minus Partials and "This Workout Only"
       // extras — the two kinds routine seeding drops as well (see buildRoutineSeedPlan).
       let sets=(hx.sets||[]).filter(s=>s.done&&s.type!=='partials'&&s.routineSet!==false).map(s=>{
-        const c={...s,done:false};delete c._rampExtra;return c;
+        const c=freshSetFrom(s);delete c._rampExtra;return c;
       });
       if(!sets.length)sets=[newSet()];
       sets=sets.map((s,si)=>{
@@ -19571,7 +19594,7 @@ function drawHistoryTrendSparkline(canvasId,exId,cutoffDate){
 //   SupersetMin      = the same but for a whole superset group, shown on each member - supersets interleave, so their time can't be split per exercise.
 //   SlotSets         = completed sets in that exercise / superset (ExerciseMin or SupersetMin divided by this is the time per set).
 //   RestTarget/RestKind = the rest the timer was set to after this set (kind 'between' = the stopwatch between superset exercises, no target).
-const FORGE_BUILD='2027-01-01.9'; // written into every backup / routines export so a file says which build made it
+const FORGE_BUILD='2027-01-01.12'; // written into every backup / routines export so a file says which build made it
 // IsWarmup flags warm-up sets; WorkingSetNo counts only working sets (warm-ups blank), so "Set" (which counts every set) is not the only numbering.
 function csvWarmupCols(ex,i){
   const sets=ex.sets||[],s=sets[i],warm=!!(s&&s.type==='warmup');
@@ -20099,7 +20122,7 @@ function getMuscleAvgSetsPerSession(muscle,lookback){
   let count=0,total=0;
   for(let i=0;i<state.history.length&&count<lookback;i++){
     const w=state.history[i];
-    const sets=(w.exercises||[]).filter(ex=>{const exData=getExercise(ex.exId);return exData&&exData.muscle===muscle;}).reduce((a,ex)=>a+(ex.sets||[]).filter(s=>s.done).length,0);
+    const sets=(w.exercises||[]).filter(ex=>{const exData=getExercise(ex.exId);return exData&&exData.muscle===muscle;}).reduce((a,ex)=>a+getExerciseVolumeCredit(ex),0);
     if(sets>0){total+=sets;count++;}
   }
   return count?total/count:0;
@@ -20639,7 +20662,7 @@ function renderReview(){
     +'<div class="review-card" style="margin:0 16px 10px">'+getWeekPlanCardHtml()+'</div>'
     +'<div class="section-label">Muscle Volume ('+windowLabel+')</div>'
     +'<div class="review-card" style="margin:0 16px 10px">'
-    +(!ww.length?'<div class="small text2" style="text-align:center;padding:14px 0">Complete workouts to see your breakdown</div>':'')
+    +(!ww.length?'<div class="small text2" style="text-align:center;padding:14px 0">'+((state.history||[]).length?'No sets in the last 7 days':'Complete workouts to see your breakdown')+'</div>':'')
     +(Object.keys(getReviewShortfall()).length?'<button class="btn btn-primary btn-full" style="margin-bottom:14px" onclick="trainReviewShortfall()">Train what\u2019s left</button>':'')
     +barsHtml
     +(neverTrained.length&&ww.length?'<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)"><div class="small text3" style="margin-bottom:5px">NOT TRAINED YET</div>'+neverTrained.map(m=>'<span class="muscle-tag" role="button" style="cursor:pointer;padding:8px 12px" onclick="openMuscleDetail(\''+m+'\')">'+m+' \u203a</span>').join('')+'</div>':'')
@@ -20903,6 +20926,7 @@ function importBackup(file){
       if(!confirm('This will replace ALL current data with the backup. Continue?'))return;
       delete data.exportMeta;
       if(!replaceState(data)){alert('Could not save the restore. Your data is unchanged.');return;}
+      activeWorkout=null;localStorage.removeItem('forge_active_draft'); // a paused workout belongs to the data just replaced
       location.reload();
     }catch(err){
       alert('Could not read backup file: '+err.message);
@@ -21288,6 +21312,7 @@ async function syncFromDrive(){
     const data=await r.json();
     if(!data||!Array.isArray(data.history)||!data.exercises||!data.routines)throw new Error('Backup file is not valid');
     if(!replaceState(data))throw new Error('Could not save on this device');
+    activeWorkout=null;localStorage.removeItem('forge_active_draft'); // as for a file restore
     const now=new Date().toISOString();
     localStorage.setItem('forge_last_sync',file.modifiedTime);
     statusEl.textContent='✓ Restored from Google Drive. Reloading...';
@@ -21801,10 +21826,10 @@ function goalStatus(g){
     return{done:!!on,on,note:best.length?'best so far: '+best.join(', ')+' at '+g.w+'kg':'nothing at '+g.w+'kg yet'};
   }
   if(g.type==='workouts'){
-    const monday=t=>{const d=new Date(t);d.setHours(12,0,0,0);d.setDate(d.getDate()-(d.getDay()+6)%7);return d.toLocaleDateString('en-CA');};
+    const monday=t=>getAppWeekStartMs(new Date(t).getTime());
     const count={};H.forEach(h=>{const k=monday(h.date);count[k]=(count[k]||0)+1;});
-    let run=0,done=false;const d=new Date(since),end=monday(Date.now());
-    for(let i=0;i<520;i++){const k=monday(d);if((count[k]||0)>=g.per)run++;else if(k!==end)run=0;if(run>=g.weeks)done=true;if(k>=end)break;d.setDate(d.getDate()+7);}
+    let run=0,done=false;let k=monday(since);const end=monday(Date.now());
+    for(let i=0;i<520;i++,k+=7*864e5){if((count[k]||0)>=g.per)run++;else if(k!==end)run=0;if(run>=g.weeks)done=true;if(k>=end)break;}
     return{done,note:(count[end]||0)+'/'+g.per+' this week'};
   }
   if(g.type==='bodyweight'){
